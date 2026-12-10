@@ -1,0 +1,75 @@
+# Pester tests for steps/vscode.ps1 (skip + install paths; no real installs).
+# Log reads use .NET APIs because Get-Content is mocked in these tests.
+
+Describe 'steps/vscode.ps1' {
+    BeforeAll {
+        . (Join-Path $PSScriptRoot '..\steps\lib\common.ps1')
+        # Isolate logging: never touch the repo's real setup/logs from tests.
+        $global:WindowsSetupLogInitialized = $true
+    }
+
+    BeforeEach {
+        $global:LASTEXITCODE = 0
+        $global:vscodeMarkerExists = $false
+        $global:vscodeMarkerVersion = '1.150.0'
+        $global:vscodeStepLog = Join-Path $TestDrive 'vscode-step.log'
+        if (Test-Path $global:vscodeStepLog) { Remove-Item $global:vscodeStepLog -Force }
+        $global:WindowsSetupLogPath = $global:vscodeStepLog
+    }
+
+    It 'skips when the per-user marker is already the latest release' {
+        $global:vscodeMarkerExists = $true
+        Mock Get-RedirectLocation {
+            return 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+        }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
+            return $false
+        }
+        Mock Get-Content { return $global:vscodeMarkerVersion }
+        Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
+        Mock Start-Process { throw 'install must not happen on the skip path' }
+        Mock Out-File { throw 'marker must not be rewritten on the skip path' }
+
+        & (Join-Path $PSScriptRoot '..\steps\vscode.ps1')
+
+        $log = [System.IO.File]::ReadAllText($global:vscodeStepLog)
+        $log | Should -Match 'up to date'
+        $log | Should -Match 'nothing to do'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+        Should -Invoke Out-File -Exactly -Times 0
+    }
+
+    It 'installs the latest user installer when the marker is missing' {
+        Mock Get-RedirectLocation {
+            return 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+        }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
+            return $false
+        }
+        Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
+        Mock Move-Item { }
+        $global:capturedInstallerArgs = $null
+        Mock Start-Process {
+            param($FilePath, $ArgumentList, $Wait, $PassThru)
+            $global:capturedInstallerArgs = $ArgumentList
+            [pscustomobject]@{ ExitCode = 0 }
+        }
+        Mock Out-File { }
+
+        & (Join-Path $PSScriptRoot '..\steps\vscode.ps1')
+
+        $log = [System.IO.File]::ReadAllText($global:vscodeStepLog)
+        $log | Should -Match 'Installed VS Code 1\.150\.0'
+        $log | Should -Match 'Resolved release: VSCodeUserSetup-x64-1\.150\.0\.exe'
+        $global:capturedInstallerArgs | Should -Match '/VERYSILENT'
+        $global:capturedInstallerArgs | Should -Match 'addtopath'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 1
+        Should -Invoke Out-File -Exactly -Times 1
+    }
+}

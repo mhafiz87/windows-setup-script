@@ -188,6 +188,30 @@ function Get-WindowsArch {
     }
 }
 
+function Get-RedirectLocation {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Url
+    )
+
+    # Resolves a redirect's Location header without downloading the body. Used
+    # for version redirects (e.g. VS Code's /latest endpoint). HttpWebRequest is
+    # used deliberately: Invoke-WebRequest's redirect handling differs between
+    # 5.1 and 7 - under -MaximumRedirection 0, 5.1 cannot read the Location at
+    # all, while 7 populates ResponseUri inconsistently for HEAD.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.AllowAutoRedirect = $false
+    $req.Method = 'HEAD'
+    $req.UserAgent = 'windows-setup-script'
+    $resp = $req.GetResponse()
+    try {
+        return $resp.Headers['Location']
+    } finally {
+        $resp.Close()
+    }
+}
+
 function Get-NewestReleaseAsset {
     param(
         [Parameter(Mandatory)]

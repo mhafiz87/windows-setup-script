@@ -17,6 +17,8 @@ $steps = @(
     'steps\uv.ps1'
     'steps\fnm.ps1'
     'steps\nodejs.ps1'
+    'steps\vscode.ps1'
+    'steps\neovim.ps1'
 )
 
 Initialize-SetupLog
