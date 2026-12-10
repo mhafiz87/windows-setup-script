@@ -19,6 +19,7 @@ $steps = @(
     'steps\nodejs.ps1'
     'steps\vscode.ps1'
     'steps\neovim.ps1'
+    'steps\cmake.ps1'
 )
 
 Initialize-SetupLog

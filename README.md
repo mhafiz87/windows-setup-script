@@ -27,6 +27,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 9 | `steps/nodejs.ps1` | Node.js latest LTS via fnm, set as fnm default; existing MSI Node left untouched (flagged in log) | Per-user (fnm-managed) | None |
 | 10 | `steps/vscode.ps1` | VS Code, latest user installer (version from the `/latest` redirect); existing machine-wide copy flagged in log | Per-user (`%LOCALAPPDATA%\Programs\Microsoft VS Code`) | None |
 | 11 | `steps/neovim.ps1` | Neovim, latest release; full tree extracted to `~\.local\nvim`, `bin` on PATH; existing machine-wide copy flagged in log | Per-user (`~\.local\nvim`) | None |
+| 12 | `steps/cmake.ps1` | CMake, latest release; full tree extracted to `~\.local\cmake`, `bin` on PATH; existing CMake (e.g. VS-bundled) flagged in log | Per-user (`~\.local\cmake`) | None |
 
 ## Tests
 
