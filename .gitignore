@@ -1,0 +1,14 @@
+# Secrets, tokens, credentials
+.env
+.env.*
+*.pem
+*.key
+credentials*
+
+# Dependencies & build artifacts
+node_modules/
+.venv/
+build/
+dist/
+__pycache__/
+.pio/
