@@ -6,9 +6,6 @@
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
 
 $ErrorActionPreference = 'Stop'
-
-# GitHub rejects pre-TLS 1.2 requests; 5.1's default can lag on locked-down machines.
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'  # otherwise 5.1 downloads crawl
 
 $repoRoot = Split-Path $PSScriptRoot -Parent
@@ -28,17 +25,10 @@ if (Get-Command pwsh -ErrorAction SilentlyContinue) {
 
 # --- Desired state: newest stable release that ships an MSI ---
 # 7.7+ ships MSIX only, so scan recent releases instead of trusting releases/latest.
-$arch = switch ($env:PROCESSOR_ARCHITECTURE) {
-    'AMD64' { if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' } }
-    'ARM64' { 'arm64' }
-    default { throw "Unsupported architecture: $($env:PROCESSOR_ARCHITECTURE)" }
-}
-
+$arch = Get-WindowsArch
 Write-Log -Message "Looking up the latest PowerShell $arch MSI..."
 try {
-    $releases = Invoke-RestMethod -UseBasicParsing `
-        -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=30' `
-        -Headers @{ 'User-Agent' = 'windows-setup-script' }
+    $releaseInfo = Get-NewestReleaseAsset -Repo 'PowerShell/PowerShell' -AssetPattern "-win-$arch\.msi$"
 } catch {
     # A working pwsh should not hard-fail on a rate-limited API; a missing one cannot proceed.
     if ($installed) {
@@ -47,20 +37,12 @@ try {
     }
     throw
 }
-
-$release = $null
-$asset = $null
-foreach ($r in $releases) {
-    if ($r.prerelease -or $r.draft) { continue }
-    $candidate = $r.assets | Where-Object { $_.name -match "-win-$arch\.msi$" } | Select-Object -First 1
-    if ($candidate) { $release = $r; $asset = $candidate; break }
-}
-if (-not $asset) {
+if (-not $releaseInfo) {
     throw "No stable PowerShell release with a win-$arch MSI in the 30 most recent releases."
 }
 
-$latestVersion = [version]($release.tag_name -replace '^v', '')
-Write-Log -Message "Resolved release: $($release.tag_name) ($($asset.name))"
+$latestVersion = [version]($releaseInfo.TagName -replace '^v', '')
+Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
 if ($installed -and $installed -ge $latestVersion) {
     Write-Log -Message "pwsh $installed is up to date (latest: $latestVersion) - nothing to do."
@@ -72,15 +54,15 @@ if ($installed) {
 
 # --- Download (cached by filename, which embeds the version) ---
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
-$msiPath = Join-Path $setupDir $asset.name
+$msiPath = Join-Path $setupDir $releaseInfo.AssetName
 if (Test-Path $msiPath) {
-    Write-Log -Message "Using cached installer: $($asset.name)"
+    Write-Log -Message "Using cached installer: $($releaseInfo.AssetName)"
 } else {
     # Write to .part and move only on success, so the final name never exists
     # for an interrupted download.
     $partPath = "$msiPath.part"
-    Write-Log -Message "Downloading $($release.tag_name): $($asset.name)"
-    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $partPath
+    Write-Log -Message "Downloading $($releaseInfo.TagName): $($releaseInfo.AssetName)"
+    Invoke-WebRequest -UseBasicParsing -Uri $releaseInfo.DownloadUrl -OutFile $partPath
     Move-Item -Path $partPath -Destination $msiPath -Force
 }
 
@@ -108,7 +90,7 @@ $msiArgs = @(
 ) -join ' '
 Write-Log -Message "msiexec arguments: $msiArgs"
 
-Write-Log -Message "Installing $($release.tag_name)... MSI engine log: $logPath"
+Write-Log -Message "Installing $($releaseInfo.TagName)... MSI engine log: $logPath"
 $proc = if (Test-IsAdmin) {
     Start-Process msiexec -ArgumentList $msiArgs -Wait -PassThru
 } else {

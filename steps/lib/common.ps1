@@ -1,4 +1,5 @@
-# Shared helpers for setup steps: run logging, prompts, admin check.
+# Shared helpers for setup steps: run logging, prompts, admin check,
+# Windows architecture detection, and GitHub release resolution.
 # Dot-source this file from setup.ps1 and each step. Steps run standalone
 # lazily initialize their own log file when Write-Log is first called.
 
@@ -52,8 +53,72 @@ function Read-Setting {
     }
 }
 
+function Read-Choice {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Label,
+        [Parameter(Mandatory)]
+        [string[]]$Options,
+        [Parameter(Mandatory)]
+        [int]$DefaultIndex
+    )
+
+    Write-Host "$Label (Enter = $($Options[$DefaultIndex])):"
+    for ($i = 0; $i -lt $Options.Count; $i++) {
+        $marker = if ($i -eq $DefaultIndex) { '*' } else { ' ' }
+        Write-Host ('  {0} {1}. {2}' -f $marker, ($i + 1), $Options[$i])
+    }
+    while ($true) {
+        $answer = Read-Host 'Choice'
+        if ([string]::IsNullOrWhiteSpace($answer)) { return $Options[$DefaultIndex] }
+        $index = 0
+        if ([int]::TryParse($answer, [ref]$index) -and $index -ge 1 -and $index -le $Options.Count) {
+            return $Options[$index - 1]
+        }
+        Write-Log -Level WARN -Message "Enter a number 1-$($Options.Count), or press Enter for the default."
+    }
+}
+
 function Test-IsAdmin {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole(
         [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Get-WindowsArch {
+    switch ($env:PROCESSOR_ARCHITECTURE) {
+        'AMD64' { if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' } }
+        'ARM64' { 'arm64' }
+        default { throw "Unsupported architecture: $($env:PROCESSOR_ARCHITECTURE)" }
+    }
+}
+
+function Get-NewestReleaseAsset {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Repo,          # e.g. 'PowerShell/PowerShell'
+        [Parameter(Mandatory)]
+        [string]$AssetPattern,  # regex matched against asset names
+        [int]$PerPage = 30
+    )
+
+    # GitHub rejects pre-TLS 1.2 requests; 5.1's default can lag on locked-down machines.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+    $releases = Invoke-RestMethod -UseBasicParsing `
+        -Uri "https://api.github.com/repos/$Repo/releases?per_page=$PerPage" `
+        -Headers @{ 'User-Agent' = 'windows-setup-script' }
+
+    foreach ($r in $releases) {
+        if ($r.prerelease -or $r.draft) { continue }
+        $candidate = $r.assets | Where-Object { $_.name -match $AssetPattern } | Select-Object -First 1
+        if ($candidate) {
+            return [pscustomobject]@{
+                TagName     = $r.tag_name
+                AssetName   = $candidate.name
+                DownloadUrl = $candidate.browser_download_url
+            }
+        }
+    }
+    return $null
 }

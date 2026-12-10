@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 $steps = @(
     'steps\powershell7.ps1'
     'steps\python-aliases.ps1'
+    'steps\git.ps1'
 )
 
 Initialize-SetupLog
