@@ -4,7 +4,7 @@ Personal instructions for coding agents (OpenCode, Codex, Claude Code via CLAUDE
 
 ## This repo
 
-Purpose: setup scripts for Windows 11 — reproducible machine setup (packages, dev tools, settings). No scripts exist yet. Package manager and scope are undecided; ask the owner before choosing or scaffolding them.
+Purpose: setup scripts for Windows 11 — reproducible machine setup (packages, dev tools, settings). Entry point `setup.ps1`, steps in `steps/`. Package manager and scope for later steps are undecided; ask the owner before choosing or scaffolding them.
 
 ## Working style
 

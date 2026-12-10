@@ -12,3 +12,9 @@ build/
 dist/
 __pycache__/
 .pio/
+
+# Downloaded installers & install logs
+setup/
+
+# Editor config
+.nvim/
