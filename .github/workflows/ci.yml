@@ -6,17 +6,18 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  # Actions does not allow expressions in `shell` (actions/runner#444), so the
+  # two shells are separate jobs instead of a matrix.
+  test-powershell:
+    name: test (Windows PowerShell 5.1)
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
 
       - name: Install test tools
-        shell: ${{ matrix.shell }}
         run: |
           [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
           Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser
@@ -24,7 +25,6 @@ jobs:
           Install-Module PSScriptAnalyzer -Force -SkipPublisherCheck -Scope CurrentUser
 
       - name: Lint (PSScriptAnalyzer)
-        shell: ${{ matrix.shell }}
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
           Import-Module PSScriptAnalyzer
@@ -36,7 +36,38 @@ jobs:
           }
 
       - name: Pester
-        shell: ${{ matrix.shell }}
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          Import-Module Pester -MinimumVersion 5.0 -Force
+          Invoke-Pester -Path tests -CI
+
+  test-pwsh:
+    name: test (pwsh 7)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install test tools
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          Install-Module Pester -MinimumVersion 5.0 -Force -SkipPublisherCheck -Scope CurrentUser
+          Install-Module PSScriptAnalyzer -Force -SkipPublisherCheck -Scope CurrentUser
+
+      - name: Lint (PSScriptAnalyzer)
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          Import-Module PSScriptAnalyzer
+          $settings = Import-PowerShellDataFile ./analysis-settings.psd1
+          $findings = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error, Warning -Settings $settings
+          if ($findings) {
+            $findings | Format-Table -AutoSize
+            exit 1
+          }
+
+      - name: Pester
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
           Import-Module Pester -MinimumVersion 5.0 -Force
