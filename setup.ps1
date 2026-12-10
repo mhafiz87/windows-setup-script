@@ -2,6 +2,8 @@
 # Orchestrator for the Windows 11 setup. Runs each step in order, stops on first failure.
 # Usage: powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 
+. (Join-Path $PSScriptRoot 'steps\lib\common.ps1')
+
 $ErrorActionPreference = 'Stop'
 
 # Steps run top to bottom; append new steps at the end.
@@ -10,15 +12,19 @@ $steps = @(
     'steps\python-aliases.ps1'
 )
 
+Initialize-SetupLog
+
 foreach ($step in $steps) {
     $path = Join-Path $PSScriptRoot $step
-    Write-Host "`n=== $step ===" -ForegroundColor Cyan
+    Write-Log -Message "=== $step ==="
     try {
         & $path
     } catch {
-        Write-Host "Step failed: $step" -ForegroundColor Red
+        Write-Log -Level ERROR -Message "Step failed: $step"
+        Write-Log -Level ERROR -Message $_.Exception.Message
+        Write-Log -Level ERROR -Message ($_.ScriptStackTrace -replace "`r`n|`n", ' | ')
         throw
     }
 }
 
-Write-Host "`nSetup complete." -ForegroundColor Green
+Write-Log -Message 'Setup complete.'

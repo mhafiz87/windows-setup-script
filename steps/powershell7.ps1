@@ -3,6 +3,8 @@
 # Runs on Windows PowerShell 5.1 so it can bootstrap pwsh on a fresh machine.
 # Re-runnable: skips when pwsh is already on PATH.
 
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
 $ErrorActionPreference = 'Stop'
 
 # GitHub rejects pre-TLS 1.2 requests; 5.1's default can lag on locked-down machines.
@@ -12,28 +14,9 @@ $ProgressPreference = 'SilentlyContinue'  # otherwise 5.1 downloads crawl
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $setupDir = Join-Path $repoRoot 'setup'
 
-function Test-IsAdmin {
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-function Read-Setting {
-    param([string]$Label, [bool]$Default)
-
-    $hint = if ($Default) { 'Y/n' } else { 'y/N' }
-    while ($true) {
-        $answer = Read-Host "$Label [$hint]"
-        if ([string]::IsNullOrWhiteSpace($answer)) { return $Default }
-        if ($answer -match '^(y|yes)$') { return $true }
-        if ($answer -match '^(n|no)$') { return $false }
-        Write-Host '  Answer y/n, or press Enter for the default.'
-    }
-}
-
 # --- Skip when already installed ---
 if (Get-Command pwsh -ErrorAction SilentlyContinue) {
-    Write-Host "pwsh already installed ($(& pwsh --version)) - nothing to do."
+    Write-Log -Message "pwsh already installed ($(& pwsh --version)) - nothing to do."
     return
 }
 
@@ -45,7 +28,7 @@ $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     default { throw "Unsupported architecture: $($env:PROCESSOR_ARCHITECTURE)" }
 }
 
-Write-Host "Looking up the latest PowerShell $arch MSI..."
+Write-Log -Message "Looking up the latest PowerShell $arch MSI..."
 $releases = Invoke-RestMethod -UseBasicParsing `
     -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=30' `
     -Headers @{ 'User-Agent' = 'windows-setup-script' }
@@ -60,24 +43,25 @@ foreach ($r in $releases) {
 if (-not $asset) {
     throw "No stable PowerShell release with a win-$arch MSI in the 30 most recent releases."
 }
+Write-Log -Message "Resolved release: $($release.tag_name) ($($asset.name))"
 
 # --- Download (cached by filename, which embeds the version) ---
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 $msiPath = Join-Path $setupDir $asset.name
 if (Test-Path $msiPath) {
-    Write-Host "Using cached installer: $($asset.name)"
+    Write-Log -Message "Using cached installer: $($asset.name)"
 } else {
-    Write-Host "Downloading $($release.tag_name): $($asset.name)"
+    Write-Log -Message "Downloading $($release.tag_name): $($asset.name)"
     Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msiPath
 }
 
 # --- Ask for install options ---
-Write-Host "`nInstall options (Enter accepts the default):"
-$addToPath        = Read-Setting 'Add pwsh to PATH' $true
-$contextMenu      = Read-Setting 'Explorer Open-here context menu' $true
-$psRemoting       = Read-Setting 'Enable PowerShell remoting (WinRM)' $false
-$muUpdates        = Read-Setting 'Receive updates via Microsoft Update' $true
-$disableTelemetry = Read-Setting 'Disable telemetry' $false
+Write-Log -Message 'Install options (Enter accepts the default):'
+$addToPath        = Read-Setting -Label 'Add pwsh to PATH' -Default $true
+$contextMenu      = Read-Setting -Label 'Explorer Open-here context menu' -Default $true
+$psRemoting       = Read-Setting -Label 'Enable PowerShell remoting (WinRM)' -Default $false
+$muUpdates        = Read-Setting -Label 'Receive updates via Microsoft Update' -Default $true
+$disableTelemetry = Read-Setting -Label 'Disable telemetry' -Default $false
 
 # --- Install ---
 $logPath = Join-Path $setupDir 'powershell-install.log'
@@ -93,14 +77,16 @@ $msiArgs = @(
     "ENABLE_MU=$([int]$muUpdates)"
     "DISABLE_TELEMETRY=$([int]$disableTelemetry)"
 ) -join ' '
+Write-Log -Message "msiexec arguments: $msiArgs"
 
-Write-Host "Installing $($release.tag_name)... (log: $logPath)"
+Write-Log -Message "Installing $($release.tag_name)... MSI engine log: $logPath"
 $proc = if (Test-IsAdmin) {
     Start-Process msiexec -ArgumentList $msiArgs -Wait -PassThru
 } else {
     # Machine-wide install needs admin; this triggers a UAC prompt.
     Start-Process msiexec -ArgumentList $msiArgs -Verb RunAs -Wait -PassThru
 }
+Write-Log -Message "msiexec exit code: $($proc.ExitCode)"
 if ($proc.ExitCode -notin 0, 3010) {
     throw "msiexec exited with $($proc.ExitCode). See log: $logPath"
 }
@@ -113,7 +99,7 @@ if ($addToPath) {
 if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
     throw 'Install reported success but pwsh is not on PATH.'
 }
-Write-Host "Installed: $(& pwsh --version)"
+Write-Log -Message "Installed: $(& pwsh --version)"
 if ($proc.ExitCode -eq 3010) {
-    Write-Host 'Note: a restart is required to finish the install.'
+    Write-Log -Level WARN -Message 'A restart is required to finish the install.'
 }
