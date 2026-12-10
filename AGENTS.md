@@ -2,6 +2,10 @@
 
 Personal instructions for coding agents (OpenCode, Codex, Claude Code via CLAUDE.md) across the project owner's projects. This file is the single source of truth; `docs/` holds topic detail behind the pointers below. Project configs (pyproject.toml, package.json, .eslintrc, .prettierrc) always win over these defaults.
 
+## This repo
+
+Purpose: setup scripts for Windows 11 — reproducible machine setup (packages, dev tools, settings). No scripts exist yet. Package manager and scope are undecided; ask the owner before choosing or scaffolding them.
+
 ## Working style
 
 - **Verify before claiming done.** Run the tests, lint, or build and show the result. Done without evidence is not done.
