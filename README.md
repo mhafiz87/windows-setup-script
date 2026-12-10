@@ -18,10 +18,13 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 |---|------|-----------------|-------|-----------|
 | 1 | `steps/powershell7.ps1` | PowerShell 7, latest MSI release; prompts for install options | Machine-wide (`Program Files`) | UAC |
 | 2 | `steps/python-aliases.ps1` | Disables `python.exe`/`python3.exe` Store aliases (per profile) | Per-user | None |
-| 3 | `steps/git.ps1` | Git for Windows, latest release; prompts for credential manager, branch, editor | Machine-wide (`Program Files\Git`) | UAC |
-| 4 | `steps/uv.ps1` | uv, latest release; then latest Python as uv-managed default | Per-user (`~\.local\bin`) | None |
-| 5 | `steps/fnm.ps1` | fnm, latest release; adds `fnm env` to both PowerShell profiles | Per-user (`~\.local\bin`) | None |
-| 6 | `steps/nodejs.ps1` | Node.js latest LTS via fnm, set as fnm default; existing MSI Node left untouched (flagged in log) | Per-user (fnm-managed) | None |
+| 3 | `steps/7zip.ps1` | 7-Zip, latest release (MSI; arm64 exe fallback) | Machine-wide (`Program Files\7-Zip`) | UAC |
+| 4 | `steps/vlc.ps1` | VLC, latest release (MSI; version from winget manifest) | Machine-wide (`Program Files\VideoLAN\VLC`) | UAC |
+| 5 | `steps/notepadpp.ps1` | Notepad++, latest release (MSI; arm64 exe fallback) | Machine-wide (`Program Files\Notepad++`) | UAC |
+| 6 | `steps/git.ps1` | Git for Windows, latest release; prompts for credential manager, branch, editor | Machine-wide (`Program Files\Git`) | UAC |
+| 7 | `steps/uv.ps1` | uv, latest release; then latest Python as uv-managed default | Per-user (`~\.local\bin`) | None |
+| 8 | `steps/fnm.ps1` | fnm, latest release; adds `fnm env` to both PowerShell profiles | Per-user (`~\.local\bin`) | None |
+| 9 | `steps/nodejs.ps1` | Node.js latest LTS via fnm, set as fnm default; existing MSI Node left untouched (flagged in log) | Per-user (fnm-managed) | None |
 
 ## Tests
 

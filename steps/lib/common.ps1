@@ -104,6 +104,82 @@ function Add-BinDirToUserPath {
     }
 }
 
+function Get-InstalledVersion {
+    param(
+        [Parameter(Mandatory)]
+        [string]$NamePattern
+    )
+
+    # Uninstall entries live in the 64-bit, 32-bit, and per-user hives.
+    $keyPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    $entry = Get-ItemProperty $keyPaths -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -match $NamePattern } |
+        Select-Object -First 1
+    if (-not $entry) { return $null }
+    if (-not $entry.DisplayVersion) {
+        Write-Log -Level WARN -Message "'$($entry.DisplayName)' has no DisplayVersion - treating as absent."
+        return $null
+    }
+    if ($entry.DisplayVersion -match '(\d+(\.\d+)+)') {
+        return [version]$Matches[1]
+    }
+    Write-Log -Level WARN -Message "'$($entry.DisplayName)' has unparseable DisplayVersion '$($entry.DisplayVersion)' - treating as absent."
+    return $null
+}
+
+function Invoke-SetupDownload {
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    # Cache by filename (which embeds the version); .part keeps the final name
+    # reserved for complete files only.
+    $leaf = Split-Path $DestinationPath -Leaf
+    if (Test-Path $DestinationPath) {
+        Write-Log -Message "Using cached installer: $leaf"
+        return
+    }
+    New-Item -ItemType Directory -Path (Split-Path $DestinationPath -Parent) -Force | Out-Null
+    $partPath = "$DestinationPath.part"
+    Write-Log -Message "Downloading $leaf"
+    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partPath
+    Move-Item -Path $partPath -Destination $DestinationPath -Force
+}
+
+function Install-MsiSilently {
+    param(
+        [Parameter(Mandatory)][string]$MsiPath,
+        [Parameter(Mandatory)][string]$LogPath
+    )
+
+    $msiArgs = @(
+        "/i `"$MsiPath`""
+        '/quiet'
+        '/norestart'
+        "/l*v `"$LogPath`""
+    ) -join ' '
+    Write-Log -Message "msiexec arguments: $msiArgs"
+
+    $proc = if (Test-IsAdmin) {
+        Start-Process msiexec -ArgumentList $msiArgs -Wait -PassThru
+    } else {
+        # Machine-wide install needs admin; this triggers a UAC prompt.
+        Start-Process msiexec -ArgumentList $msiArgs -Verb RunAs -Wait -PassThru
+    }
+    Write-Log -Message "msiexec exit code: $($proc.ExitCode)"
+    if ($proc.ExitCode -notin 0, 3010) {
+        throw "msiexec exited with $($proc.ExitCode). See log: $LogPath"
+    }
+    if ($proc.ExitCode -eq 3010) {
+        Write-Log -Level WARN -Message 'A restart is required to finish the install.'
+    }
+}
+
 function Get-WindowsArch {
     switch ($env:PROCESSOR_ARCHITECTURE) {
         'AMD64' { if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' } }

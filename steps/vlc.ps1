@@ -1,0 +1,92 @@
+#Requires -Version 5.1
+# Step: install or upgrade VLC to the latest release. VideoLAN publishes no
+# GitHub releases; the winget manifest is the machine-readable source for the
+# version and the official MSI URL. Machine-wide with UAC elevation.
+# Idempotent: skips when the installed version is already the latest.
+
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # otherwise 5.1 downloads crawl
+
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$setupDir = Join-Path $repoRoot 'setup'
+
+# --- Current state: installed VLC version, if any ---
+$installed = Get-InstalledVersion -NamePattern '^VLC'
+if ($installed) {
+    Write-Log -Message "Installed VLC: $installed"
+}
+
+# --- Desired state: newest version listed in the winget manifest ---
+$releaseInfo = $null
+try {
+    $manifestBase = 'manifests/v/VideoLAN/VLC'
+    $headers = @{ 'User-Agent' = 'windows-setup-script' }
+    Write-Log -Message 'Looking up the latest VLC release...'
+    $dirs = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Headers $headers
+
+    $latestFolder = $null
+    $latestFolderVersion = $null
+    foreach ($d in $dirs) {
+        if ($d.type -ne 'dir') { continue }
+        $folderVersion = [version]'0.0'
+        if ([version]::TryParse($d.name, [ref]$folderVersion)) {
+            if (-not $latestFolderVersion -or $folderVersion -gt $latestFolderVersion) {
+                $latestFolder = $d.name
+                $latestFolderVersion = $folderVersion
+            }
+        }
+    }
+
+    if ($latestFolder) {
+        $yaml = Invoke-RestMethod -UseBasicParsing -Uri "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$manifestBase/$latestFolder/VideoLAN.VLC.installer.yaml" -Headers $headers
+        $arch = Get-WindowsArch
+        $suffix = if ($arch -eq 'arm64') { 'winarm64' } else { 'win64' }
+        $pattern = 'InstallerUrl:\s*(https://download\.videolan\.org/pub/videolan/vlc/([\d.]+)/' + $suffix + '/vlc-[\d.]+-' + $suffix + '\.msi)'
+        if ($yaml -match $pattern) {
+            $releaseInfo = [pscustomobject]@{
+                TagName     = $Matches[2]
+                AssetName   = Split-Path $Matches[1] -Leaf
+                DownloadUrl = $Matches[1]
+            }
+        } else {
+            Write-Log -Level WARN -Message "No $suffix VLC MSI URL found in manifest $latestFolder."
+        }
+    }
+} catch {
+    if (-not $installed) { throw }
+    # A working VLC should not hard-fail on a network or API failure.
+    Write-Log -Level WARN -Message "Release lookup failed, keeping installed VLC $installed - skipping: $($_.Exception.Message)"
+}
+
+if (-not $releaseInfo -and -not $installed) {
+    throw 'Cannot proceed: VLC is not installed and no release was resolved.'
+}
+
+$latestVersion = $null
+if ($releaseInfo) {
+    $latestVersion = [version]$releaseInfo.TagName
+    Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
+
+    if ($installed -and $installed -ge $latestVersion) {
+        Write-Log -Message "VLC $installed is up to date (latest: $latestVersion) - nothing to do."
+    } else {
+        if ($installed) {
+            Write-Log -Message "VLC $installed is older than $latestVersion - upgrading."
+        }
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath (Join-Path $setupDir $releaseInfo.AssetName)
+        Install-MsiSilently -MsiPath (Join-Path $setupDir $releaseInfo.AssetName) -LogPath (Join-Path $setupDir 'vlc-install.log')
+    }
+}
+
+# --- Verify ---
+$verifyVersion = Get-InstalledVersion -NamePattern '^VLC'
+if (-not $verifyVersion) {
+    throw 'VLC is not registered after install.'
+}
+if ($latestVersion -and $verifyVersion -lt $latestVersion) {
+    Write-Log -Level WARN -Message "VLC reports $verifyVersion, expected $latestVersion."
+} else {
+    Write-Log -Message "VLC: $verifyVersion"
+}
