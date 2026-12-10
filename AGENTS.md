@@ -6,6 +6,8 @@ Personal instructions for coding agents (OpenCode, Codex, Claude Code via CLAUDE
 
 Purpose: setup scripts for Windows 11 — reproducible machine setup (packages, dev tools, settings). Entry point `setup.ps1`, steps in `steps/`. Package manager and scope for later steps are undecided; ask the owner before choosing or scaffolding them.
 
+Every setup script must log through `Write-Log` (`steps/lib/common.ps1`) — progress, skips, and outcomes — so every run leaves a trace in `setup/logs/`. No console-only output in a step.
+
 ## Working style
 
 - **Verify before claiming done.** Run the tests, lint, or build and show the result. Done without evidence is not done.
