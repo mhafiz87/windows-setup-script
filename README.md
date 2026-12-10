@@ -13,6 +13,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 ## Steps
 
 - `steps/powershell7.ps1` — installs PowerShell 7 (latest MSI release) when `pwsh` is missing; prompts for install options first.
+- `steps/python-aliases.ps1` — disables the `python.exe`/`python3.exe` Store aliases so a real Python install resolves cleanly. Per-user: run once per profile.
 
 Package manager and scope for later steps are undecided.
 

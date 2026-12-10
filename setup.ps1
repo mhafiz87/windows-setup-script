@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 # Steps run top to bottom; append new steps at the end.
 $steps = @(
     'steps\powershell7.ps1'
+    'steps\python-aliases.ps1'
 )
 
 foreach ($step in $steps) {
