@@ -1,0 +1,125 @@
+#Requires -Version 5.1
+# Step: install or upgrade uv (latest GitHub release), then ensure the latest
+# Python is the uv-managed default via `uv python install --default`.
+# Idempotent: uv is version-compared against the latest release; the python
+# install no-ops inside uv when the default is already current.
+
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'  # otherwise 5.1 downloads crawl
+
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$setupDir = Join-Path $repoRoot 'setup'
+# uv's official bin directory (where its installers put uv.exe and python shims).
+$binDir = Join-Path $env:USERPROFILE '.local\bin'
+
+# --- Current state: installed uv version, if any ---
+$installed = $null
+if (Get-Command uv -ErrorAction SilentlyContinue) {
+    $versionOut = uv --version
+    if ($versionOut -match '(\d+\.\d+\.\d+)') {
+        $installed = [version]$Matches[1]
+        Write-Log -Message "Installed uv: $installed ($versionOut)"
+    } else {
+        Write-Log -Level WARN -Message "uv found but version unparseable ('$versionOut') - treating as absent."
+    }
+}
+
+# --- Desired state: newest stable uv release ---
+$arch = Get-WindowsArch
+$assetArch = if ($arch -eq 'arm64') { 'aarch64' } else { 'x86_64' }
+Write-Log -Message "Looking up the latest uv $arch release..."
+
+$releaseInfo = $null
+try {
+    $releaseInfo = Get-NewestReleaseAsset -Repo 'astral-sh/uv' -AssetPattern "-$assetArch-pc-windows-msvc\.zip$"
+    if (-not $releaseInfo) {
+        Write-Log -Level WARN -Message "No uv release asset matched '-$assetArch-pc-windows-msvc.zip'."
+    }
+} catch {
+    if (-not $installed) { throw }
+    # A working uv should not hard-fail on a rate-limited API.
+    Write-Log -Level WARN -Message "Release lookup failed, keeping installed uv $installed - skipping update: $($_.Exception.Message)"
+}
+
+if (-not $releaseInfo -and -not $installed) {
+    throw 'Cannot proceed: uv is not installed and no release was resolved.'
+}
+
+# --- Install or upgrade uv ---
+if ($releaseInfo) {
+    $latestVersion = [version]$releaseInfo.TagName
+    Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
+
+    if ($installed -and $installed -ge $latestVersion) {
+        Write-Log -Message "uv $installed is up to date (latest: $latestVersion) - skipping update."
+    } else {
+        if ($installed) {
+            Write-Log -Message "uv $installed is older than $latestVersion - upgrading."
+        }
+
+        # Download atomically: the final name only exists for complete files.
+        New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
+        $zipPath = Join-Path $setupDir $releaseInfo.AssetName
+        if (Test-Path $zipPath) {
+            Write-Log -Message "Using cached archive: $($releaseInfo.AssetName)"
+        } else {
+            $partPath = "$zipPath.part"
+            Write-Log -Message "Downloading $($releaseInfo.TagName): $($releaseInfo.AssetName)"
+            Invoke-WebRequest -UseBasicParsing -Uri $releaseInfo.DownloadUrl -OutFile $partPath
+            Move-Item -Path $partPath -Destination $zipPath -Force
+        }
+
+        $extractDir = Join-Path $env:TEMP ('uv-extract-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+        try {
+            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            foreach ($exe in 'uv.exe', 'uvx.exe', 'uvw.exe') {
+                $src = Join-Path $extractDir $exe
+                if (Test-Path $src) {
+                    Copy-Item -Path $src -Destination (Join-Path $binDir $exe) -Force
+                    Write-Log -Message "Installed $exe to $binDir"
+                }
+            }
+        } finally {
+            Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# --- Ensure uv's bin dir is on PATH (official installer behavior) ---
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (($userPath -split ';') -notcontains $binDir) {
+    $newPath = if ($userPath) { "$userPath;$binDir" } else { $binDir }
+    [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+    Write-Log -Message "Added $binDir to the user PATH."
+}
+if (($env:Path -split ';') -notcontains $binDir) {
+    $env:Path += ';' + $binDir
+}
+
+# --- Python: delegate convergence to uv. `uv python install --default` resolves
+# the latest version itself, no-ops when already installed, and never overwrites
+# executables it does not manage. ---
+Write-Log -Message 'Ensuring the latest Python is the uv-managed default...'
+# uv writes progress to stderr; on 5.1, merging native stderr under
+# ErrorActionPreference 'Stop' throws on the first stderr record, so relax it
+# for this call only - the exit code check below still catches real failures.
+$ErrorActionPreference = 'Continue'
+$pythonOut = @(uv python install --default 2>&1)
+$ErrorActionPreference = 'Stop'
+foreach ($line in $pythonOut) {
+    Write-Log -Message "uv: $line"
+}
+if ($LASTEXITCODE -ne 0) {
+    throw "uv python install --default failed with exit code $LASTEXITCODE"
+}
+
+# --- Verify ---
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw 'python is not on PATH after uv python install --default.'
+}
+Write-Log -Message "uv now: $(uv --version)"
+Write-Log -Message "python now: $(python --version)"
