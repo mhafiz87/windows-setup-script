@@ -12,11 +12,15 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 
 ## Steps
 
-- `steps/powershell7.ps1` — installs or upgrades to the latest PowerShell 7 MSI release; prompts for install options first, skips when already up to date.
-- `steps/python-aliases.ps1` — disables the `python.exe`/`python3.exe` Store aliases so a real Python install resolves cleanly. Per-user: run once per profile.
-- `steps/git.ps1` — installs or upgrades Git for Windows (latest GitHub release); prompts for credential manager, default branch, and editor.
-- `steps/uv.ps1` — installs or upgrades uv (latest GitHub release), then ensures the latest Python is the uv-managed default (`uv python install --default`).
-- `steps/nodejs.ps1` — installs or upgrades Node.js to the latest LTS release from nodejs.org (silent MSI; npm included).
+`setup.ps1` runs them in this order:
+
+| # | Step | Installs / does | Scope | Elevation |
+|---|------|-----------------|-------|-----------|
+| 1 | `steps/powershell7.ps1` | PowerShell 7, latest MSI release; prompts for install options | Machine-wide (`Program Files`) | UAC |
+| 2 | `steps/python-aliases.ps1` | Disables `python.exe`/`python3.exe` Store aliases (per profile) | Per-user | None |
+| 3 | `steps/git.ps1` | Git for Windows, latest release; prompts for credential manager, branch, editor | Machine-wide (`Program Files\Git`) | UAC |
+| 4 | `steps/uv.ps1` | uv, latest release; then latest Python as uv-managed default | Per-user (`~\.local\bin`) | None |
+| 5 | `steps/nodejs.ps1` | Node.js, latest LTS (silent MSI; npm included) | Machine-wide (`Program Files\nodejs`) | UAC |
 
 ## Tests
 
