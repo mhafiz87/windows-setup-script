@@ -16,6 +16,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 - `steps/python-aliases.ps1` — disables the `python.exe`/`python3.exe` Store aliases so a real Python install resolves cleanly. Per-user: run once per profile.
 - `steps/git.ps1` — installs or upgrades Git for Windows (latest GitHub release); prompts for credential manager, default branch, and editor.
 - `steps/uv.ps1` — installs or upgrades uv (latest GitHub release), then ensures the latest Python is the uv-managed default (`uv python install --default`).
+- `steps/nodejs.ps1` — installs or upgrades Node.js to the latest LTS release from nodejs.org (silent MSI; npm included).
 
 ## Tests
 

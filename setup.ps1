@@ -12,6 +12,7 @@ $steps = @(
     'steps\python-aliases.ps1'
     'steps\git.ps1'
     'steps\uv.ps1'
+    'steps\nodejs.ps1'
 )
 
 Initialize-SetupLog
