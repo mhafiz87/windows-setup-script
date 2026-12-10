@@ -85,6 +85,25 @@ function Test-IsAdmin {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Add-BinDirToUserPath {
+    param(
+        [Parameter(Mandatory)]
+        [string]$BinDir
+    )
+
+    # Per-user installers (uv, fnm) keep binaries here; keep it on PATH,
+    # persistently for future shells and in the current session.
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (($userPath -split ';') -notcontains $BinDir) {
+        $newPath = if ($userPath) { "$userPath;$BinDir" } else { $BinDir }
+        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        Write-Log -Message "Added $BinDir to the user PATH."
+    }
+    if (($env:Path -split ';') -notcontains $BinDir) {
+        $env:Path += ';' + $BinDir
+    }
+}
+
 function Get-WindowsArch {
     switch ($env:PROCESSOR_ARCHITECTURE) {
         'AMD64' { if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' } }

@@ -20,7 +20,8 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 2 | `steps/python-aliases.ps1` | Disables `python.exe`/`python3.exe` Store aliases (per profile) | Per-user | None |
 | 3 | `steps/git.ps1` | Git for Windows, latest release; prompts for credential manager, branch, editor | Machine-wide (`Program Files\Git`) | UAC |
 | 4 | `steps/uv.ps1` | uv, latest release; then latest Python as uv-managed default | Per-user (`~\.local\bin`) | None |
-| 5 | `steps/nodejs.ps1` | Node.js, latest LTS (silent MSI; npm included) | Machine-wide (`Program Files\nodejs`) | UAC |
+| 5 | `steps/fnm.ps1` | fnm, latest release; adds `fnm env` to both PowerShell profiles | Per-user (`~\.local\bin`) | None |
+| 6 | `steps/nodejs.ps1` | Node.js latest LTS via fnm, set as fnm default; existing MSI Node left untouched (flagged in log) | Per-user (fnm-managed) | None |
 
 ## Tests
 

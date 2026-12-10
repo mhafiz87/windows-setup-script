@@ -1,0 +1,96 @@
+# Pester tests for steps/fnm.ps1 (skip + install paths; no real installs and
+# never touches the real PowerShell profiles). Log reads use .NET APIs because
+# Get-Content is mocked in these tests.
+
+Describe 'steps/fnm.ps1' {
+    BeforeAll {
+        . (Join-Path $PSScriptRoot '..\steps\lib\common.ps1')
+        # Isolate logging: never touch the repo's real setup/logs from tests.
+        $global:WindowsSetupLogInitialized = $true
+
+        # Stub fnm: functions beat applications in command resolution.
+        function global:fnm {
+            param([Parameter(ValueFromRemainingArguments)]$rest)
+            if ($rest -and $rest[0] -eq '--version') { return "fnm $($global:fnmInstalledVersion)" }
+            return ''
+        }
+
+        function Get-FakeFnmReleaseResponse {
+            @(
+                [pscustomobject]@{
+                    tag_name   = 'v1.39.0'
+                    prerelease = $false
+                    draft      = $false
+                    assets     = @(
+                        [pscustomobject]@{ name = 'fnm-linux.zip'; browser_download_url = 'https://example.invalid/linux' },
+                        [pscustomobject]@{ name = 'fnm-windows.zip'; browser_download_url = 'https://example.invalid/win' }
+                    )
+                }
+            )
+        }
+    }
+
+    AfterAll {
+        Remove-Item Function:global:fnm -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:fnmInstalledVersion = '1.39.0'
+        $global:fnmStepLog = Join-Path $TestDrive 'fnm-step.log'
+        if (Test-Path $global:fnmStepLog) { Remove-Item $global:fnmStepLog -Force }
+        $global:WindowsSetupLogPath = $global:fnmStepLog
+    }
+
+    It 'skips the update and profile changes when fnm is current and integrated' {
+        Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
+        Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
+        Mock Expand-Archive { throw 'extract must not happen on the skip path' }
+        Mock Copy-Item { throw 'copy must not happen on the skip path' }
+        Mock Out-File { throw 'profiles must not be modified when already integrated' }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            return ($Path -like '*Microsoft.PowerShell_profile.ps1')
+        }
+        Mock Get-Content { return 'fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression' }
+
+        & (Join-Path $PSScriptRoot '..\steps\fnm.ps1')
+
+        $log = [System.IO.File]::ReadAllText($global:fnmStepLog)
+        $log | Should -Match 'up to date'
+        ([regex]::Matches($log, 'Profile already integrated')).Count | Should -Be 2
+        Should -Invoke Out-File -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Copy-Item -Exactly -Times 0
+    }
+
+    It 'installs fnm and adds the profile line when missing or outdated' {
+        $global:fnmInstalledVersion = '1.30.0'
+        Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
+        Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
+        Mock Move-Item { }
+        # Create fnm.exe in the temp extract dir; Copy-Item is mocked so the
+        # host's real .local\bin is never touched.
+        Mock Expand-Archive {
+            param($Path, $DestinationPath, $Force)
+            New-Item -ItemType File -Path (Join-Path $DestinationPath 'fnm.exe') -Force | Out-Null
+        }
+        Mock Copy-Item { }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            return ($Path -like '*fnm.exe' -or $Path -like '*Microsoft.PowerShell_profile.ps1')
+        }
+        Mock Get-Content { return '# some existing profile content' }
+        Mock Out-File { }
+
+        & (Join-Path $PSScriptRoot '..\steps\fnm.ps1')
+
+        $log = [System.IO.File]::ReadAllText($global:fnmStepLog)
+        $log | Should -Match 'upgrading'
+        $log | Should -Match 'Downloading v1\.39\.0'
+        $log | Should -Match 'Installed fnm\.exe'
+        ([regex]::Matches($log, 'Added fnm env to profile')).Count | Should -Be 2
+        Should -Invoke Copy-Item -Exactly -Times 1
+        Should -Invoke Out-File -Exactly -Times 2
+    }
+}

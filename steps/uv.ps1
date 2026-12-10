@@ -90,15 +90,7 @@ if ($releaseInfo) {
 }
 
 # --- Ensure uv's bin dir is on PATH (official installer behavior) ---
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-if (($userPath -split ';') -notcontains $binDir) {
-    $newPath = if ($userPath) { "$userPath;$binDir" } else { $binDir }
-    [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-    Write-Log -Message "Added $binDir to the user PATH."
-}
-if (($env:Path -split ';') -notcontains $binDir) {
-    $env:Path += ';' + $binDir
-}
+Add-BinDirToUserPath -BinDir $binDir
 
 # --- Python: delegate convergence to uv. `uv python install --default` resolves
 # the latest version itself, no-ops when already installed, and never overwrites
