@@ -16,6 +16,16 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 - `steps/python-aliases.ps1` — disables the `python.exe`/`python3.exe` Store aliases so a real Python install resolves cleanly. Per-user: run once per profile.
 - `steps/git.ps1` — installs or upgrades Git for Windows (latest GitHub release); prompts for credential manager, default branch, and editor.
 
+## Tests
+
+Pester suite in `tests/` — logging, prompts, release resolution, and each step's idempotent skip paths, with installers mocked (CI never installs anything). GitHub Actions runs it under Windows PowerShell 5.1 and 7. Intentional lint deviations are documented in `analysis-settings.psd1`.
+
+```powershell
+Invoke-Pester tests
+```
+
+Real installs are verified by running `setup.ps1` on a Windows machine.
+
 Package manager and scope for later steps are undecided.
 
 Agent conventions: see [AGENTS.md](AGENTS.md), with topic detail in `docs/`.

@@ -10,6 +10,8 @@ Every setup script must log through `Write-Log` (`steps/lib/common.ps1`) — pro
 
 Every step must be idempotent: detect current state, compare against desired state, act only when they differ — re-runs are safe no-ops.
 
+Tests: Pester suite in `tests/` (`Invoke-Pester tests`); CI runs it under PowerShell 5.1 and 7. Installers are always mocked — real installs are verified by running `setup.ps1` on a machine.
+
 ## Working style
 
 - **Verify before claiming done.** Run the tests, lint, or build and show the result. Done without evidence is not done.
