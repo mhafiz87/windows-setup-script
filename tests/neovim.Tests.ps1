@@ -87,4 +87,30 @@ Describe 'steps/neovim.ps1' {
         Should -Invoke Expand-Archive -Exactly -Times 1
         Should -Invoke Out-File -Exactly -Times 1
     }
+
+    It 'downloads the archive without extracting in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        Mock Invoke-RestMethod { Get-FakeNeovimRelease }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*\.windows-setup-version') { return $false }  # marker absent -> update needed
+            if ($Path -like '*nvim-extract*') { return $true }
+            return $false
+        }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Out-File { throw 'marker must not be written in download-only mode' }
+        Mock Add-BinDirToUserPath { }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\neovim.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = [System.IO.File]::ReadAllText($global:nvimStepLog)
+        $log | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Out-File -Exactly -Times 0
+    }
 }

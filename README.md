@@ -8,6 +8,12 @@ Setup scripts for Windows 11: configure a fresh Windows machine reproducibly (pa
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
+Add `-DownloadOnly` to fetch every installer into `setup/` without running any install — useful for pre-staging or verifying downloads before committing:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly
+```
+
 Steps are re-runnable and skip what is already installed. Downloaded installers land in `setup/` (gitignored), and every run writes a timestamped log to `setup/logs/` (also gitignored).
 
 ## Steps

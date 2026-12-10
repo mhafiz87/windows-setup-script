@@ -93,4 +93,26 @@ Describe 'steps/fnm.ps1' {
         Should -Invoke Copy-Item -Exactly -Times 1
         Should -Invoke Out-File -Exactly -Times 2
     }
+
+    It 'downloads the archive without extracting in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:fnmInstalledVersion = '1.30.0'  # older than the latest release
+        Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Copy-Item { throw 'copy must not happen in download-only mode' }
+        Mock Out-File { throw 'profiles must not be modified in download-only mode' }
+        Mock Add-BinDirToUserPath { }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\fnm.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = [System.IO.File]::ReadAllText($global:fnmStepLog)
+        $log | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Out-File -Exactly -Times 0
+    }
 }

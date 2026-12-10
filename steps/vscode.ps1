@@ -68,24 +68,30 @@ if ($latestVersion) {
         Invoke-SetupDownload -Url $downloadUrl -DestinationPath (Join-Path $setupDir $assetName)
         $installerPath = Join-Path $setupDir $assetName
 
-        # User installer: silent, no elevation. File associations are left
-        # alone (no associatewithfiles); context menus and PATH are added.
-        $innoArgs = '/VERYSILENT /NORESTART /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,addtopath'
-        Write-Log -Message "installer arguments: $innoArgs"
-        $proc = Start-Process $installerPath -ArgumentList $innoArgs -Wait -PassThru
-        Write-Log -Message "installer exit code: $($proc.ExitCode)"
-        if ($proc.ExitCode -ne 0) {
-            throw "VS Code installer exited with $($proc.ExitCode)."
-        }
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $assetName, not installing."
+        } else {
+            # User installer: silent, no elevation. File associations are left
+            # alone (no associatewithfiles); context menus and PATH are added.
+            $innoArgs = '/VERYSILENT /NORESTART /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,addtopath'
+            Write-Log -Message "installer arguments: $innoArgs"
+            $proc = Start-Process $installerPath -ArgumentList $innoArgs -Wait -PassThru
+            Write-Log -Message "installer exit code: $($proc.ExitCode)"
+            if ($proc.ExitCode -ne 0) {
+                throw "VS Code installer exited with $($proc.ExitCode)."
+            }
 
-        New-Item -ItemType Directory -Path $vsCodeRoot -Force | Out-Null
-        $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
-        Write-Log -Message "Installed VS Code $latestVersion to $vsCodeRoot"
+            New-Item -ItemType Directory -Path $vsCodeRoot -Force | Out-Null
+            $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
+            Write-Log -Message "Installed VS Code $latestVersion to $vsCodeRoot"
+        }
     }
 }
 
-# --- Flag a pre-existing machine-wide VS Code (left untouched) ---
-$codeCmd = Get-Command code -ErrorAction SilentlyContinue
-if ($codeCmd -and $codeCmd.Source -like '*Program Files*') {
-    Write-Log -Level WARN -Message "A machine-wide VS Code install still resolves on PATH ($($codeCmd.Source)); the per-user version takes precedence only after it is removed. Remove it via Settings > Apps if unwanted."
+if (-not $global:WindowsSetupDownloadOnly) {
+    # --- Flag a pre-existing machine-wide VS Code (left untouched) ---
+    $codeCmd = Get-Command code -ErrorAction SilentlyContinue
+    if ($codeCmd -and $codeCmd.Source -like '*Program Files*') {
+        Write-Log -Level WARN -Message "A machine-wide VS Code install still resolves on PATH ($($codeCmd.Source)); the per-user version takes precedence only after it is removed. Remove it via Settings > Apps if unwanted."
+    }
 }

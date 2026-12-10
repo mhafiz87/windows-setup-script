@@ -77,4 +77,21 @@ Installers:
         $global:capturedMsiArgs | Should -Match 'vlc-3\.0\.24-win64\.msi'
         Should -Invoke Start-Process -Exactly -Times 1
     }
+
+    It 'downloads the installer without installing in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:vlcFirstVersion = '3.0.23'  # older than the latest release
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vlc.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = Get-Content $global:vlcStepLog -Raw
+        $log | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

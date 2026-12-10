@@ -87,4 +87,20 @@ Describe 'steps/git.ps1' {
         $installerArgs | Should -Match '/o:DefaultBranchOption=main'
         $installerArgs | Should -Match '/o:EditorOption=VIM'
     }
+
+    It 'downloads the installer without installing in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        Mock Invoke-RestMethod { Get-FakeGitReleaseResponse }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\git.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        Get-Content $global:gitStepLog -Raw | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

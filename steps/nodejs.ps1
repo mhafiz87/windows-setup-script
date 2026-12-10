@@ -47,6 +47,8 @@ if ($targetVersion) {
 
     if ($currentVersion -and ($currentVersion -replace '^v', '') -eq ($targetVersion -replace '^v', '')) {
         Write-Log -Message "fnm default $currentVersion is the latest LTS ($targetVersion) - nothing to do."
+    } elseif ($global:WindowsSetupDownloadOnly) {
+        Write-Log -Message 'download-only: Node.js is installed by fnm; skipping install.'
     } else {
         Write-Log -Message "Installing Node.js $targetVersion via fnm..."
         $install = Invoke-Fnm -Arguments @('install', $targetVersion)
@@ -62,6 +64,11 @@ if ($targetVersion) {
         }
         Write-Log -Message "fnm default set to $targetVersion"
     }
+}
+
+if ($global:WindowsSetupDownloadOnly) {
+    # Nothing was installed; skip verification and the coexistence flag.
+    return
 }
 
 # --- Verify: node runs inside the fnm context ---

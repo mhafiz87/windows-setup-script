@@ -76,17 +76,23 @@ if ($releaseInfo) {
             Write-Log -Message "VLC $installed is older than $latestVersion - upgrading."
         }
         Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath (Join-Path $setupDir $releaseInfo.AssetName)
-        Install-MsiSilently -MsiPath (Join-Path $setupDir $releaseInfo.AssetName) -LogPath (Join-Path $setupDir 'vlc-install.log')
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not installing."
+        } else {
+            Install-MsiSilently -MsiPath (Join-Path $setupDir $releaseInfo.AssetName) -LogPath (Join-Path $setupDir 'vlc-install.log')
+        }
     }
 }
 
-# --- Verify ---
-$verifyVersion = Get-InstalledVersion -NamePattern '^VLC'
-if (-not $verifyVersion) {
-    throw 'VLC is not registered after install.'
-}
-if ($latestVersion -and $verifyVersion -lt $latestVersion) {
-    Write-Log -Level WARN -Message "VLC reports $verifyVersion, expected $latestVersion."
-} else {
-    Write-Log -Message "VLC: $verifyVersion"
+# --- Verify (skipped in download-only mode; nothing was installed) ---
+if (-not $global:WindowsSetupDownloadOnly) {
+    $verifyVersion = Get-InstalledVersion -NamePattern '^VLC'
+    if (-not $verifyVersion) {
+        throw 'VLC is not registered after install.'
+    }
+    if ($latestVersion -and $verifyVersion -lt $latestVersion) {
+        Write-Log -Level WARN -Message "VLC reports $verifyVersion, expected $latestVersion."
+    } else {
+        Write-Log -Message "VLC: $verifyVersion"
+    }
 }

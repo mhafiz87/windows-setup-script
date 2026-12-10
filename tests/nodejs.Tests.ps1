@@ -65,4 +65,18 @@ Describe 'steps/nodejs.ps1' {
         $global:fnmCalls | Should -Contain 'default v26.15.0'
         $global:fnmCalls | Should -Contain 'exec -- node --version'
     }
+
+    It 'skips the fnm-managed install in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:fnmDefault = ''  # would normally install, but download-only skips it
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\nodejs.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = Get-Content $global:nodeStepLog -Raw
+        $log | Should -Match 'download-only'
+        $global:fnmCalls | Should -Not -Contain 'install v26.15.0'
+        $global:fnmCalls | Should -Not -Contain 'default v26.15.0'
+    }
 }

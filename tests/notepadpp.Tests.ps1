@@ -75,4 +75,22 @@ Describe 'steps/notepadpp.ps1' {
         $global:capturedMsiArgs | Should -Match 'npp\.8\.9\.9\.1\.Installer\.x64\.msi'
         Should -Invoke Start-Process -Exactly -Times 1
     }
+
+    It 'downloads the installer without installing in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:nppFirstVersion = '8.9.8.1'  # older than the latest release
+        Mock Invoke-RestMethod { Get-FakeNotepadppRelease }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\notepadpp.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = Get-Content $global:nppStepLog -Raw
+        $log | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

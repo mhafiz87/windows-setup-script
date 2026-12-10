@@ -66,6 +66,11 @@ if (Test-Path $msiPath) {
     Move-Item -Path $partPath -Destination $msiPath -Force
 }
 
+if ($global:WindowsSetupDownloadOnly) {
+    Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not installing."
+    return
+}
+
 # --- Ask for install options ---
 Write-Log -Message 'Install options (Enter accepts the default):'
 $addToPath        = Read-Setting -Label 'Add pwsh to PATH' -Default $true

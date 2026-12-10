@@ -71,22 +71,31 @@ if ($releaseInfo) {
             Move-Item -Path $partPath -Destination $zipPath -Force
         }
 
-        $extractDir = Join-Path $env:TEMP ('uv-extract-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
-        try {
-            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-            foreach ($exe in 'uv.exe', 'uvx.exe', 'uvw.exe') {
-                $src = Join-Path $extractDir $exe
-                if (Test-Path $src) {
-                    Copy-Item -Path $src -Destination (Join-Path $binDir $exe) -Force
-                    Write-Log -Message "Installed $exe to $binDir"
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
+        } else {
+            $extractDir = Join-Path $env:TEMP ('uv-extract-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+            try {
+                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+                foreach ($exe in 'uv.exe', 'uvx.exe', 'uvw.exe') {
+                    $src = Join-Path $extractDir $exe
+                    if (Test-Path $src) {
+                        Copy-Item -Path $src -Destination (Join-Path $binDir $exe) -Force
+                        Write-Log -Message "Installed $exe to $binDir"
+                    }
                 }
+            } finally {
+                Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
             }
-        } finally {
-            Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
+}
+
+if ($global:WindowsSetupDownloadOnly) {
+    # Nothing was installed; skip PATH, the python delegation, and verification.
+    return
 }
 
 # --- Ensure uv's bin dir is on PATH (official installer behavior) ---

@@ -78,6 +78,11 @@ if (Test-Path $exePath) {
     Move-Item -Path $partPath -Destination $exePath -Force
 }
 
+if ($global:WindowsSetupDownloadOnly) {
+    Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not installing."
+    return
+}
+
 # --- Ask for install options ---
 # Passed as /o:Key=Value (the installer's documented custom-option mechanism).
 # Components are left at installer defaults: their names vary across versions.

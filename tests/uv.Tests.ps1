@@ -97,4 +97,27 @@ Describe 'steps/uv.ps1' {
         $global:uvPythonInstallCalls | Should -Be 1
         Should -Invoke Copy-Item -Exactly -Times 3
     }
+
+    It 'downloads the archive without extracting in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:uvInstalledVersion = '0.13.4'  # older than the latest release
+        Mock Invoke-RestMethod { Get-FakeUvReleaseResponse }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Copy-Item { throw 'copy must not happen in download-only mode' }
+        Mock Add-BinDirToUserPath { }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\uv.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = Get-Content $global:uvStepLog -Raw
+        $log | Should -Match 'download-only'
+        # The python delegation and PATH update sit behind the download-only guard.
+        $global:uvPythonInstallCalls | Should -Be 0
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Copy-Item -Exactly -Times 0
+    }
 }

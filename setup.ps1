@@ -1,10 +1,18 @@
 #Requires -Version 5.1
 # Orchestrator for the Windows 11 setup. Runs each step in order, stops on first failure.
 # Usage: powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
+# Fetch installers without installing them: ... -File .\setup.ps1 -DownloadOnly
+
+param([switch]$DownloadOnly)
 
 . (Join-Path $PSScriptRoot 'steps\lib\common.ps1')
 
 $ErrorActionPreference = 'Stop'
+
+if ($DownloadOnly) {
+    # Steps read this global to download their installer and then stop.
+    $global:WindowsSetupDownloadOnly = $true
+}
 
 # Steps run top to bottom; append new steps at the end.
 $steps = @(
@@ -23,6 +31,10 @@ $steps = @(
 )
 
 Initialize-SetupLog
+
+if ($DownloadOnly) {
+    Write-Log -Message 'Download-only mode: fetching installers without installing.'
+}
 
 foreach ($step in $steps) {
     $path = Join-Path $PSScriptRoot $step

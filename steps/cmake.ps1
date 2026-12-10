@@ -67,30 +67,36 @@ if ($releaseInfo) {
         $zipPath = Join-Path $setupDir ('cmake-{0}.zip' -f $latestVersion)
         Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
 
-        # Extract the full tree; the archive root folder matches the asset name.
-        $rootName = [System.IO.Path]::GetFileNameWithoutExtension($releaseInfo.AssetName)
-        $extractDir = Join-Path $env:TEMP ('cmake-extract-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
-        try {
-            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-            $srcRoot = Join-Path $extractDir $rootName
-            if (-not (Test-Path $srcRoot)) { throw "Expected folder '$rootName' not found in $($releaseInfo.AssetName)" }
-            if (Test-Path $cmakeRoot) { Remove-Item $cmakeRoot -Recurse -Force }
-            New-Item -ItemType Directory -Path (Split-Path $cmakeRoot -Parent) -Force | Out-Null
-            Move-Item -Path $srcRoot -Destination $cmakeRoot -Force
-            $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
-            Write-Log -Message "Installed CMake $latestVersion to $cmakeRoot"
-        } finally {
-            Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
+        } else {
+            # Extract the full tree; the archive root folder matches the asset name.
+            $rootName = [System.IO.Path]::GetFileNameWithoutExtension($releaseInfo.AssetName)
+            $extractDir = Join-Path $env:TEMP ('cmake-extract-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+            try {
+                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                $srcRoot = Join-Path $extractDir $rootName
+                if (-not (Test-Path $srcRoot)) { throw "Expected folder '$rootName' not found in $($releaseInfo.AssetName)" }
+                if (Test-Path $cmakeRoot) { Remove-Item $cmakeRoot -Recurse -Force }
+                New-Item -ItemType Directory -Path (Split-Path $cmakeRoot -Parent) -Force | Out-Null
+                Move-Item -Path $srcRoot -Destination $cmakeRoot -Force
+                $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
+                Write-Log -Message "Installed CMake $latestVersion to $cmakeRoot"
+            } finally {
+                Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
 
-# --- Keep the bin dir on PATH (same convention as uv/fnm/neovim) ---
-Add-BinDirToUserPath -BinDir $cmakeBin
+if (-not $global:WindowsSetupDownloadOnly) {
+    # --- Keep the bin dir on PATH (same convention as uv/fnm/neovim) ---
+    Add-BinDirToUserPath -BinDir $cmakeBin
 
-# --- Flag an existing CMake that shadows the per-user one ---
-$cmakeCmd = Get-Command cmake -ErrorAction SilentlyContinue
-if ($cmakeCmd -and $cmakeCmd.Source -notlike "*$cmakeBin*") {
-    Write-Log -Level WARN -Message "A CMake already resolves on PATH ($($cmakeCmd.Source)); the per-user version is installed at $cmakeBin and takes precedence only if its bin comes earlier on PATH."
+    # --- Flag an existing CMake that shadows the per-user one ---
+    $cmakeCmd = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($cmakeCmd -and $cmakeCmd.Source -notlike "*$cmakeBin*") {
+        Write-Log -Level WARN -Message "A CMake already resolves on PATH ($($cmakeCmd.Source)); the per-user version is installed at $cmakeBin and takes precedence only if its bin comes earlier on PATH."
+    }
 }

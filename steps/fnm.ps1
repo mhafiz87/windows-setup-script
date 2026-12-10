@@ -68,19 +68,28 @@ if ($releaseInfo) {
             Move-Item -Path $partPath -Destination $zipPath -Force
         }
 
-        $extractDir = Join-Path $env:TEMP ('fnm-extract-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
-        try {
-            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-            $src = Join-Path $extractDir 'fnm.exe'
-            if (-not (Test-Path $src)) { throw "fnm.exe not found in $($releaseInfo.AssetName)" }
-            Copy-Item -Path $src -Destination (Join-Path $binDir 'fnm.exe') -Force
-            Write-Log -Message "Installed fnm.exe to $binDir"
-        } finally {
-            Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
+        } else {
+            $extractDir = Join-Path $env:TEMP ('fnm-extract-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+            try {
+                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+                $src = Join-Path $extractDir 'fnm.exe'
+                if (-not (Test-Path $src)) { throw "fnm.exe not found in $($releaseInfo.AssetName)" }
+                Copy-Item -Path $src -Destination (Join-Path $binDir 'fnm.exe') -Force
+                Write-Log -Message "Installed fnm.exe to $binDir"
+            } finally {
+                Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
+}
+
+if ($global:WindowsSetupDownloadOnly) {
+    # Nothing was installed; skip PATH, profile integration, and verification.
+    return
 }
 
 # --- Keep the bin dir on PATH (same convention as uv) ---

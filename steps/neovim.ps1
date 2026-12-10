@@ -67,30 +67,36 @@ if ($releaseInfo) {
         $zipPath = Join-Path $setupDir ('nvim-{0}.zip' -f $latestVersion)
         Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
 
-        # Extract the full tree; the archive root folder matches the asset name.
-        $rootName = [System.IO.Path]::GetFileNameWithoutExtension($releaseInfo.AssetName)
-        $extractDir = Join-Path $env:TEMP ('nvim-extract-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
-        try {
-            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-            $srcRoot = Join-Path $extractDir $rootName
-            if (-not (Test-Path $srcRoot)) { throw "Expected folder '$rootName' not found in $($releaseInfo.AssetName)" }
-            if (Test-Path $nvimRoot) { Remove-Item $nvimRoot -Recurse -Force }
-            New-Item -ItemType Directory -Path (Split-Path $nvimRoot -Parent) -Force | Out-Null
-            Move-Item -Path $srcRoot -Destination $nvimRoot -Force
-            $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
-            Write-Log -Message "Installed Neovim $latestVersion to $nvimRoot"
-        } finally {
-            Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
+        } else {
+            # Extract the full tree; the archive root folder matches the asset name.
+            $rootName = [System.IO.Path]::GetFileNameWithoutExtension($releaseInfo.AssetName)
+            $extractDir = Join-Path $env:TEMP ('nvim-extract-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+            try {
+                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                $srcRoot = Join-Path $extractDir $rootName
+                if (-not (Test-Path $srcRoot)) { throw "Expected folder '$rootName' not found in $($releaseInfo.AssetName)" }
+                if (Test-Path $nvimRoot) { Remove-Item $nvimRoot -Recurse -Force }
+                New-Item -ItemType Directory -Path (Split-Path $nvimRoot -Parent) -Force | Out-Null
+                Move-Item -Path $srcRoot -Destination $nvimRoot -Force
+                $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
+                Write-Log -Message "Installed Neovim $latestVersion to $nvimRoot"
+            } finally {
+                Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
 
-# --- Keep the bin dir on PATH (same convention as uv/fnm) ---
-Add-BinDirToUserPath -BinDir $nvimBin
+if (-not $global:WindowsSetupDownloadOnly) {
+    # --- Keep the bin dir on PATH (same convention as uv/fnm) ---
+    Add-BinDirToUserPath -BinDir $nvimBin
 
-# --- Flag a pre-existing machine-wide Neovim (left untouched) ---
-$nvimCmd = Get-Command nvim -ErrorAction SilentlyContinue
-if ($nvimCmd -and $nvimCmd.Source -like '*Program Files*') {
-    Write-Log -Level WARN -Message "A machine-wide Neovim install still resolves on PATH ($($nvimCmd.Source)); the per-user version takes precedence only after it is removed. Remove it via Settings > Apps if unwanted."
+    # --- Flag a pre-existing machine-wide Neovim (left untouched) ---
+    $nvimCmd = Get-Command nvim -ErrorAction SilentlyContinue
+    if ($nvimCmd -and $nvimCmd.Source -like '*Program Files*') {
+        Write-Log -Level WARN -Message "A machine-wide Neovim install still resolves on PATH ($($nvimCmd.Source)); the per-user version takes precedence only after it is removed. Remove it via Settings > Apps if unwanted."
+    }
 }

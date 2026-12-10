@@ -8,6 +8,12 @@
 
 $ErrorActionPreference = 'Stop'
 
+if ($global:WindowsSetupDownloadOnly) {
+    # This step removes Store aliases; there is no installer to fetch.
+    Write-Log -Message 'download-only: no installer to fetch - skipping.'
+    return
+}
+
 $aliasesDir = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
 $stubs = @('python.exe', 'python3.exe') | ForEach-Object { Join-Path $aliasesDir $_ }
 

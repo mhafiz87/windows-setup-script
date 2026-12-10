@@ -54,7 +54,9 @@ if ($releaseInfo) {
         Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath (Join-Path $setupDir $releaseInfo.AssetName)
         $installerPath = Join-Path $setupDir $releaseInfo.AssetName
 
-        if ($releaseInfo.AssetName -match '\.msi$') {
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not installing."
+        } elseif ($releaseInfo.AssetName -match '\.msi$') {
             Install-MsiSilently -MsiPath $installerPath -LogPath (Join-Path $setupDir '7zip-install.log')
         } else {
             # arm64: NSIS exe; silent install, self-elevates via UAC.
@@ -68,13 +70,15 @@ if ($releaseInfo) {
     }
 }
 
-# --- Verify ---
-$verifyVersion = Get-InstalledVersion -NamePattern '^7-Zip'
-if (-not $verifyVersion) {
-    throw '7-Zip is not registered after install.'
-}
-if ($latestVersion -and $verifyVersion -lt $latestVersion) {
-    Write-Log -Level WARN -Message "7-Zip reports $verifyVersion, expected $latestVersion."
-} else {
-    Write-Log -Message "7-Zip: $verifyVersion"
+# --- Verify (skipped in download-only mode; nothing was installed) ---
+if (-not $global:WindowsSetupDownloadOnly) {
+    $verifyVersion = Get-InstalledVersion -NamePattern '^7-Zip'
+    if (-not $verifyVersion) {
+        throw '7-Zip is not registered after install.'
+    }
+    if ($latestVersion -and $verifyVersion -lt $latestVersion) {
+        Write-Log -Level WARN -Message "7-Zip reports $verifyVersion, expected $latestVersion."
+    } else {
+        Write-Log -Message "7-Zip: $verifyVersion"
+    }
 }

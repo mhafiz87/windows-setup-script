@@ -65,4 +65,16 @@ Describe 'steps/python-aliases.ps1' {
         Get-Content $global:aliasStepLog -Raw | Should -Match 'not a reparse point'
         Should -Invoke Remove-Item -Exactly -Times 0
     }
+
+    It 'skips entirely in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        Mock Remove-Item { throw 'remove must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\python-aliases.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        Get-Content $global:aliasStepLog -Raw | Should -Match 'download-only'
+        Should -Invoke Remove-Item -Exactly -Times 0
+    }
 }

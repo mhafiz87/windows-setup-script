@@ -72,4 +72,30 @@ Describe 'steps/vscode.ps1' {
         Should -Invoke Start-Process -Exactly -Times 1
         Should -Invoke Out-File -Exactly -Times 1
     }
+
+    It 'downloads the installer without installing in download-only mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        Mock Get-RedirectLocation {
+            return 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+        }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*.windows-setup-version') { return $false }  # marker absent -> update needed
+            return $false
+        }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        Mock Out-File { throw 'marker must not be written in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vscode.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+        }
+        $log = [System.IO.File]::ReadAllText($global:vscodeStepLog)
+        $log | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0
+        Should -Invoke Out-File -Exactly -Times 0
+    }
 }
