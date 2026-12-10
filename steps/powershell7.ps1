@@ -1,7 +1,7 @@
 #Requires -Version 5.1
-# Step: install PowerShell 7 from the newest GitHub release that ships an MSI.
+# Step: install or upgrade PowerShell 7 to the newest GitHub release that ships an MSI.
 # Runs on Windows PowerShell 5.1 so it can bootstrap pwsh on a fresh machine.
-# Re-runnable: skips when pwsh is already on PATH.
+# Idempotent: skips when the installed pwsh is already at or newer than the latest release.
 
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
 
@@ -14,13 +14,19 @@ $ProgressPreference = 'SilentlyContinue'  # otherwise 5.1 downloads crawl
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $setupDir = Join-Path $repoRoot 'setup'
 
-# --- Skip when already installed ---
+# --- Current state: installed pwsh version, if any ---
+$installed = $null
 if (Get-Command pwsh -ErrorAction SilentlyContinue) {
-    Write-Log -Message "pwsh already installed ($(& pwsh --version)) - nothing to do."
-    return
+    $versionOut = & pwsh --version
+    if ($versionOut -match '(\d+\.\d+\.\d+)') {
+        $installed = [version]$Matches[1]
+        Write-Log -Message "Installed pwsh: $installed"
+    } else {
+        Write-Log -Level WARN -Message "pwsh found but version unparseable ('$versionOut') - treating as absent."
+    }
 }
 
-# --- Resolve the newest stable release that ships an MSI ---
+# --- Desired state: newest stable release that ships an MSI ---
 # 7.7+ ships MSIX only, so scan recent releases instead of trusting releases/latest.
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     'AMD64' { if ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' } }
@@ -29,9 +35,18 @@ $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
 }
 
 Write-Log -Message "Looking up the latest PowerShell $arch MSI..."
-$releases = Invoke-RestMethod -UseBasicParsing `
-    -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=30' `
-    -Headers @{ 'User-Agent' = 'windows-setup-script' }
+try {
+    $releases = Invoke-RestMethod -UseBasicParsing `
+        -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=30' `
+        -Headers @{ 'User-Agent' = 'windows-setup-script' }
+} catch {
+    # A working pwsh should not hard-fail on a rate-limited API; a missing one cannot proceed.
+    if ($installed) {
+        Write-Log -Level WARN -Message "Release lookup failed, keeping installed pwsh $installed - skipping: $($_.Exception.Message)"
+        return
+    }
+    throw
+}
 
 $release = $null
 $asset = $null
@@ -43,7 +58,17 @@ foreach ($r in $releases) {
 if (-not $asset) {
     throw "No stable PowerShell release with a win-$arch MSI in the 30 most recent releases."
 }
+
+$latestVersion = [version]($release.tag_name -replace '^v', '')
 Write-Log -Message "Resolved release: $($release.tag_name) ($($asset.name))"
+
+if ($installed -and $installed -ge $latestVersion) {
+    Write-Log -Message "pwsh $installed is up to date (latest: $latestVersion) - nothing to do."
+    return
+}
+if ($installed) {
+    Write-Log -Message "pwsh $installed is older than $latestVersion - upgrading."
+}
 
 # --- Download (cached by filename, which embeds the version) ---
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
@@ -51,8 +76,12 @@ $msiPath = Join-Path $setupDir $asset.name
 if (Test-Path $msiPath) {
     Write-Log -Message "Using cached installer: $($asset.name)"
 } else {
+    # Write to .part and move only on success, so the final name never exists
+    # for an interrupted download.
+    $partPath = "$msiPath.part"
     Write-Log -Message "Downloading $($release.tag_name): $($asset.name)"
-    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msiPath
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $partPath
+    Move-Item -Path $partPath -Destination $msiPath -Force
 }
 
 # --- Ask for install options ---

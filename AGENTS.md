@@ -8,6 +8,8 @@ Purpose: setup scripts for Windows 11 — reproducible machine setup (packages, 
 
 Every setup script must log through `Write-Log` (`steps/lib/common.ps1`) — progress, skips, and outcomes — so every run leaves a trace in `setup/logs/`. No console-only output in a step.
 
+Every step must be idempotent: detect current state, compare against desired state, act only when they differ — re-runs are safe no-ops.
+
 ## Working style
 
 - **Verify before claiming done.** Run the tests, lint, or build and show the result. Done without evidence is not done.
