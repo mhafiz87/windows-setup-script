@@ -49,3 +49,7 @@ Real installs are verified by running `setup.ps1` on a Windows machine.
 Package manager and scope for later steps are undecided.
 
 Agent conventions: see [AGENTS.md](AGENTS.md), with topic detail in `docs/`.
+
+## License
+
+Released under the MIT License — see [LICENSE](LICENSE).
