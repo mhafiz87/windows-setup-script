@@ -30,7 +30,9 @@ Write-Log -Message 'Looking up the latest Node.js LTS via fnm...'
 $targetResult = Invoke-Fnm -Arguments @('list-remote', '--lts', '--latest')
 $targetVersion = $null
 if ($targetResult.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($targetResult.Output)) {
-    $targetVersion = $targetResult.Output.Trim()
+    # fnm appends the LTS codename ('v26.15.0 (Lithium)'); keep only the version
+    # or the comparison against 'fnm default' never matches on re-runs.
+    $targetVersion = ($targetResult.Output.Trim() -split '\s+')[0]
     Write-Log -Message "Resolved LTS target: $targetVersion"
 } else {
     Write-Log -Level WARN -Message "LTS lookup failed (exit $($targetResult.ExitCode)) - cannot verify currency."
@@ -72,9 +74,11 @@ if ($global:WindowsSetupDownloadOnly) {
 }
 
 # --- Verify: node runs inside the fnm context ---
-$execResult = Invoke-Fnm -Arguments @('exec', '--', 'node', '--version')
+# fnm exec refuses to guess: without --using (or a dotfile in the cwd) it exits 1,
+# so pin it to the default version this step just made current.
+$execResult = Invoke-Fnm -Arguments @('exec', '--using=default', '--', 'node', '--version')
 if ($execResult.ExitCode -ne 0) {
-    throw "fnm exec node --version failed with exit code $($execResult.ExitCode)"
+    throw "fnm exec --using=default node --version failed with exit code $($execResult.ExitCode)"
 }
 $nodeVersion = $execResult.Output.Trim()
 if ($targetVersion -and ($nodeVersion -replace '^v', '') -ne ($targetVersion -replace '^v', '')) {

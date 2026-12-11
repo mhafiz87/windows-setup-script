@@ -32,7 +32,7 @@ Describe 'steps/nodejs.ps1' {
 
     BeforeEach {
         $global:fnmCalls = @()
-        $global:fnmTarget = 'v26.15.0'
+        $global:fnmTarget = 'v26.15.0 (Lithium)'  # fnm appends the codename
         $global:fnmDefault = ''
         $global:LASTEXITCODE = 0
         $global:nodeStepLog = Join-Path $TestDrive 'node-step.log'
@@ -63,7 +63,7 @@ Describe 'steps/nodejs.ps1' {
         $log | Should -Match 'node \(fnm context\): v26\.15\.0'
         $global:fnmCalls | Should -Contain 'install v26.15.0'
         $global:fnmCalls | Should -Contain 'default v26.15.0'
-        $global:fnmCalls | Should -Contain 'exec -- node --version'
+        $global:fnmCalls | Should -Contain 'exec --using=default -- node --version'
     }
 
     It 'skips the fnm-managed install in download-only mode' {
