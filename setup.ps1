@@ -29,6 +29,10 @@ $steps = @(
     'steps\neovim.ps1'
     'steps\cmake.ps1'
     'steps\ffmpeg.ps1'
+    'steps\fzf.ps1'
+    'steps\jq.ps1'
+    'steps\bat.ps1'
+    'steps\ripgrep.ps1'
 )
 
 Initialize-SetupLog

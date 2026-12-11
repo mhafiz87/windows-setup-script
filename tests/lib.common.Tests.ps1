@@ -278,4 +278,185 @@ Describe 'steps/lib/common.ps1' {
             { Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '.*' } | Should -Throw
         }
     }
+
+    Describe 'Get-SetupExeVersion' {
+        BeforeAll {
+            # A .bat stands in for an exe: it is executable, so the call operator
+            # runs it and its stdout is what the version regex sees.
+            $fakeExe = Join-Path $TestDrive 'fake-tool.bat'
+            "@echo off`necho jq-1.8.2" | Set-Content -Path $fakeExe -Encoding ascii
+        }
+
+        It 'parses the version out of the tool output' {
+            Get-SetupExeVersion -ExePath (Join-Path $TestDrive 'fake-tool.bat') `
+                -VersionPattern '(\d+\.\d+(?:\.\d+)?)' | Should -BeOfType [version]
+            Get-SetupExeVersion -ExePath (Join-Path $TestDrive 'fake-tool.bat') `
+                -VersionPattern '(\d+\.\d+(?:\.\d+)?)' | ForEach-Object { $_.ToString() } | Should -Be '1.8.2'
+        }
+
+        It 'returns null when the executable is absent' {
+            Get-SetupExeVersion -ExePath (Join-Path $TestDrive 'missing.exe') `
+                -VersionPattern '(\d+\.\d+(?:\.\d+)?)' | Should -BeNull
+        }
+
+        It 'returns null when the output does not match the pattern' {
+            $noVersion = Join-Path $TestDrive 'fake-no-version.bat'
+            "@echo off`necho no version here" | Set-Content -Path $noVersion -Encoding ascii
+            Get-SetupExeVersion -ExePath $noVersion `
+                -VersionPattern '(\d+\.\d+(?:\.\d+)?)' | Should -BeNull
+        }
+    }
+
+    Describe 'Install-SetupReleaseExe' {
+        BeforeAll {
+            # Redirect the install root so tests never touch the real ~\.local.
+            $script:origUserProfile = $env:USERPROFILE
+            $env:USERPROFILE = Join-Path $TestDrive 'fake-home'
+
+            function Get-FakeZipRelease {
+                @(
+                    [pscustomobject]@{
+                        tag_name   = 'v1.2.3'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{
+                                name                 = 'tool-1.2.3-x86_64.zip'
+                                browser_download_url = 'https://example.invalid/tool'
+                            }
+                        )
+                    }
+                )
+            }
+
+            function Get-FakeBareRelease {
+                # jq-style asset: no version in the name, so the cache leaf has to
+                # get one or every later run would reuse the old download.
+                @(
+                    [pscustomobject]@{
+                        tag_name   = 'jq-1.2.3'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{
+                                name                 = 'jq-windows-amd64.exe'
+                                browser_download_url = 'https://example.invalid/jq'
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        AfterAll {
+            $env:USERPROFILE = $script:origUserProfile
+        }
+
+        BeforeEach {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'release-exe.log'
+            if (Test-Path $global:WindowsSetupLogPath) { Remove-Item $global:WindowsSetupLogPath -Force }
+            $global:releaseInstalledVersion = $null
+            $global:releaseSourceExe = 'tool.exe'
+            $global:releaseDownloaded = $null
+            $global:releaseCopied = $null
+
+            Mock Invoke-RestMethod { Get-FakeZipRelease }
+            Mock Get-SetupExeVersion { $global:releaseInstalledVersion }
+            Mock Invoke-SetupDownload { $global:releaseDownloaded = $DestinationPath }
+            Mock Expand-SetupArchive {
+                param($Path, $DestinationPath)
+                New-Item -ItemType File -Path (Join-Path $DestinationPath $global:releaseSourceExe) -Force | Out-Null
+            }
+            Mock Copy-Item { $global:releaseCopied = $Destination }
+            Mock Add-BinDirToUserPath { }  # never touch the real user PATH
+            Mock Get-Command { $null }     # no other copy on PATH unless a test says otherwise
+        }
+
+        It 'skips the install when the installed version is already the latest' {
+            $global:releaseInstalledVersion = [version]'1.2.3'
+            Mock Invoke-SetupDownload { throw 'no download on the skip path' }
+            Mock Copy-Item { throw 'no copy on the skip path' }
+
+            Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'up to date'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+            Should -Invoke Add-BinDirToUserPath -Exactly -Times 1
+        }
+
+        It 'installs the exe nested inside the archive' {
+            Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'Installed tool\.exe'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+            Should -Invoke Expand-SetupArchive -Exactly -Times 1
+            $global:releaseCopied | Should -BeLike '*\.local\bin\tool.exe'
+            $global:releaseDownloaded | Should -BeLike '*tool-1.2.3-x86_64.zip'
+        }
+
+        It 'copies a bare exe into place and caches it under a versioned name' {
+            Mock Invoke-RestMethod { Get-FakeBareRelease }
+            $global:releaseSourceExe = ''  # no SourceExe: the asset is the exe
+
+            Install-SetupReleaseExe -Repo 'fake/jq' -AssetPattern 'jq-windows-amd64\.exe$' `
+                -TargetExe 'jq.exe' -CommandName 'jq'
+
+            $global:releaseCopied | Should -BeLike '*\.local\bin\jq.exe'
+            # The asset name carries no version; the cache entry must.
+            $global:releaseDownloaded | Should -BeLike '*1.2.3-jq-windows-amd64.exe'
+            Should -Invoke Expand-SetupArchive -Exactly -Times 0
+        }
+
+        It 'stops after the download in download-only mode' {
+            $global:WindowsSetupDownloadOnly = $true
+            Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
+            Mock Copy-Item { throw 'copy must not happen in download-only mode' }
+            try {
+                Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                    -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+            } finally {
+                $global:WindowsSetupDownloadOnly = $false
+            }
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'download-only'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+            Should -Invoke Add-BinDirToUserPath -Exactly -Times 0
+        }
+
+        It 'keeps the installed copy when the release lookup fails' {
+            $global:releaseInstalledVersion = [version]'1.2.3'
+            Mock Start-Sleep { }  # the lookup retries before giving up
+            Mock Invoke-RestMethod { throw 'API down' }
+
+            Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'Release lookup failed'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+        }
+
+        It 'throws when nothing is installed and no release resolves' {
+            Mock Invoke-RestMethod { @() }  # no releases at all
+            Mock Invoke-SetupDownload { throw 'no download expected' }
+
+            { Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe' } | Should -Throw
+        }
+
+        It 'warns when another copy of the tool resolves on PATH' {
+            Mock Get-Command { [pscustomobject]@{ Source = 'C:\Tools\tool.exe' } }
+
+            Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'already resolves on PATH'
+        }
+    }
 }

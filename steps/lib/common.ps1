@@ -315,3 +315,131 @@ function Get-NewestReleaseAsset {
     }
     return $null
 }
+
+function Get-SetupExeVersion {
+    param(
+        [Parameter(Mandatory)][string]$ExePath,
+        [Parameter(Mandatory)][string]$VersionPattern  # must capture the version
+    )
+
+    # Returns the version a tool reports for itself, or $null when the file is
+    # absent or its output does not match, so callers treat that as 'not
+    # installed'. Tools format the line differently (jq prefixes its own name),
+    # so the caller supplies the regex.
+    if (-not (Test-Path $ExePath)) { return $null }
+
+    # Merging native stderr under ErrorActionPreference 'Stop' throws on 5.1, so
+    # relax it for this call only; an unparseable line still means 'unknown'.
+    $ErrorActionPreference = 'Continue'
+    $out = @(& $ExePath --version 2>&1)
+
+    foreach ($line in $out) {
+        if ("$line" -match $VersionPattern) { return [version]$Matches[1] }
+    }
+    return $null
+}
+
+function Install-SetupReleaseExe {
+    param(
+        [Parameter(Mandatory)][string]$Repo,          # e.g. 'BurntSushi/ripgrep'
+        [Parameter(Mandatory)][string]$AssetPattern,  # arch-specific regex over asset names
+        [Parameter(Mandatory)][string]$TargetExe,     # leaf name in ~\.local\bin, e.g. 'rg.exe'
+        [Parameter(Mandatory)][string]$CommandName,   # what the user types, for the shadow warning
+        [string]$SourceExe                            # exe inside a zip; unused for a bare exe
+    )
+
+    # Per-user install for tools that ship one self-contained executable: the exe
+    # lands in ~\.local\bin, which uv and fnm already keep on PATH, so no new
+    # PATH entry is needed. Idempotent: skipped when the installed version
+    # already matches the latest release. No elevation.
+    $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+    $setupDir = Join-Path $repoRoot 'setup'
+    $binDir = Join-Path $env:USERPROFILE '.local\bin'
+    $targetPath = Join-Path $binDir $TargetExe
+    $versionPattern = '(\d+\.\d+(?:\.\d+)?)'
+
+    $installed = Get-SetupExeVersion -ExePath $targetPath -VersionPattern $versionPattern
+    if ($installed) { Write-Log -Message "Installed $CommandName (per-user): $installed" }
+
+    # --- Desired state: newest release ---
+    Write-Log -Message "Looking up the latest $CommandName release..."
+    $releaseInfo = $null
+    try {
+        $releaseInfo = Get-NewestReleaseAsset -Repo $Repo -AssetPattern $AssetPattern
+        if (-not $releaseInfo) {
+            Write-Log -Level WARN -Message "No $CommandName release asset matched."
+        }
+    } catch {
+        if (-not $installed) { throw }
+        # A working install should not hard-fail on a transient lookup error.
+        Write-Log -Level WARN -Message "Release lookup failed, keeping installed $CommandName $installed - skipping update: $($_.Exception.Message)"
+    }
+
+    $latestVersion = $null
+    if ($releaseInfo -and $releaseInfo.TagName -match $versionPattern) {
+        # Tags differ per repo ('v0.75.0', 'jq-1.8.2', '16.0.0'); the version is
+        # the leading number in all of them.
+        $latestVersion = [version]$Matches[1]
+        Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
+    } elseif ($releaseInfo) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+    }
+
+    if (-not $latestVersion -and -not $installed) {
+        throw "Cannot proceed: $CommandName is not installed and no release was resolved."
+    }
+
+    if ($latestVersion -and $installed -and $installed -ge $latestVersion) {
+        Write-Log -Message "$CommandName $installed is up to date (latest: $latestVersion) - nothing to do."
+    } elseif ($releaseInfo) {
+        if ($installed) {
+            Write-Log -Message "$CommandName $installed is older than $latestVersion - upgrading."
+        }
+
+        # Cache by version. jq's asset names carry no version, and an unversioned
+        # cache entry would be reused by every later run.
+        $cacheLeaf = $releaseInfo.AssetName
+        if ($cacheLeaf -notmatch $versionPattern) {
+            $cacheLeaf = '{0}-{1}' -f $latestVersion, $cacheLeaf
+        }
+        $downloadPath = Join-Path $setupDir $cacheLeaf
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $downloadPath
+
+        if ($global:WindowsSetupDownloadOnly) {
+            Write-Log -Message "download-only: fetched $cacheLeaf, not extracting."
+        } else {
+            New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+            if ($releaseInfo.AssetName -like '*.zip') {
+                $extractDir = Join-Path $env:TEMP ('exe-extract-' + [guid]::NewGuid().ToString('N'))
+                New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+                try {
+                    Expand-SetupArchive -Path $downloadPath -DestinationPath $extractDir
+                    # bat and ripgrep nest the exe in a versioned folder while fzf
+                    # puts it at the archive root, so search instead of deriving
+                    # the path from the asset name.
+                    $src = Get-ChildItem -Path $extractDir -Recurse -Filter $SourceExe -File |
+                        Select-Object -First 1
+                    if (-not $src) { throw "Expected $SourceExe not found in $($releaseInfo.AssetName)" }
+                    Copy-Item -Path $src.FullName -Destination $targetPath -Force
+                } finally {
+                    Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            } else {
+                # jq ships a bare .exe under a platform-specific name.
+                Copy-Item -Path $downloadPath -Destination $targetPath -Force
+            }
+            Write-Log -Message "Installed $TargetExe to $binDir"
+        }
+    }
+
+    if (-not $global:WindowsSetupDownloadOnly) {
+        # --- Keep the bin dir on PATH (same convention as uv/fnm) ---
+        Add-BinDirToUserPath -BinDir $binDir
+
+        # --- Flag a copy of the same tool that resolves first ---
+        $existing = Get-Command $CommandName -ErrorAction SilentlyContinue
+        if ($existing -and $existing.Source -ne $targetPath) {
+            Write-Log -Level WARN -Message "A $CommandName already resolves on PATH ($($existing.Source)); the per-user copy at $targetPath takes precedence only if ~\.local\bin comes earlier on PATH."
+        }
+    }
+}

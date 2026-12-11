@@ -35,6 +35,10 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 11 | `steps/neovim.ps1` | Neovim, latest release; full tree extracted to `~\.local\nvim`, `bin` on PATH; existing machine-wide copy flagged in log | Per-user (`~\.local\nvim`) | None |
 | 12 | `steps/cmake.ps1` | CMake, latest release; full tree extracted to `~\.local\cmake`, `bin` on PATH; existing CMake (e.g. VS-bundled) flagged in log | Per-user (`~\.local\cmake`) | None |
 | 13 | `steps/ffmpeg.ps1` | FFmpeg, gyan.dev release-full (version from the `.ver` API; `.7z` extracted with Windows' `tar.exe`); full tree extracted to `~\.local\ffmpeg`, `bin` on PATH; existing FFmpeg (e.g. `C:\ffmpeg`) flagged in log | Per-user (`~\.local\ffmpeg`) | None |
+| 14 | `steps/fzf.ps1` | fzf, latest release; `fzf.exe` copied into `~\.local\bin` (already on PATH); other copies flagged in log | Per-user (`~\.local\bin`) | None |
+| 15 | `steps/jq.ps1` | jq, latest release; `jq-windows-<arch>.exe` copied into `~\.local\bin` as `jq.exe` | Per-user (`~\.local\bin`) | None |
+| 16 | `steps/bat.ps1` | bat, latest release; `bat.exe` copied into `~\.local\bin` | Per-user (`~\.local\bin`) | None |
+| 17 | `steps/ripgrep.ps1` | ripgrep, latest release; `rg.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
 
 ## Tests
 
