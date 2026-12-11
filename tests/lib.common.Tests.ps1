@@ -307,6 +307,19 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Get-SetupFileVersion' {
+        It 'reads the version resource of an executable' {
+            # Any signed Windows executable carries a version resource; cmd.exe
+            # is present on every supported machine and cheap to inspect.
+            $systemExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+            Get-SetupFileVersion -Path $systemExe | Should -BeOfType [version]
+        }
+
+        It 'returns null when the file is absent' {
+            Get-SetupFileVersion -Path (Join-Path $TestDrive 'missing.exe') | Should -BeNull
+        }
+    }
+
     Describe 'Install-SetupReleaseExe' {
         BeforeAll {
             # Redirect the install root so tests never touch the real ~\.local.

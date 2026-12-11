@@ -34,6 +34,7 @@ $steps = @(
     'steps\bat.ps1'
     'steps\ripgrep.ps1'
     'steps\vs_buildtools.ps1'
+    'steps\obsidian.ps1'
 )
 
 Initialize-SetupLog

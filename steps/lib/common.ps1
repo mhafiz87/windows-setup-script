@@ -444,6 +444,22 @@ function Install-SetupReleaseExe {
     }
 }
 
+function Get-SetupFileVersion {
+    param(
+        [Parameter(Mandatory)][string]$Path
+    )
+
+    # Reads the version from an executable's version resource, for tools that
+    # would launch a UI instead of printing `--version` (Electron apps such as
+    # Obsidian). Returns $null when the file is absent or carries no version.
+    if (-not (Test-Path $Path)) { return $null }
+
+    $info = (Get-Item $Path).VersionInfo
+    $text = if ($info.ProductVersion) { $info.ProductVersion } else { $info.FileVersion }
+    if ($text -match '(\d+\.\d+\.\d+)') { return [version]$Matches[1] }
+    return $null
+}
+
 function Get-VsWorkloadInstallPath {
     param(
         [Parameter(Mandatory)][string]$WorkloadId,
