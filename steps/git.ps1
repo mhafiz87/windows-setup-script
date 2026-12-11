@@ -65,18 +65,8 @@ if ($installed) {
 }
 
 # --- Download (cached by filename, which embeds the version) ---
-New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 $exePath = Join-Path $setupDir $releaseInfo.AssetName
-if (Test-Path $exePath) {
-    Write-Log -Message "Using cached installer: $($releaseInfo.AssetName)"
-} else {
-    # Write to .part and move only on success, so the final name never exists
-    # for an interrupted download.
-    $partPath = "$exePath.part"
-    Write-Log -Message "Downloading $($releaseInfo.TagName): $($releaseInfo.AssetName)"
-    Invoke-WebRequest -UseBasicParsing -Uri $releaseInfo.DownloadUrl -OutFile $partPath
-    Move-Item -Path $partPath -Destination $exePath -Force
-}
+Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $exePath
 
 if ($global:WindowsSetupDownloadOnly) {
     Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not installing."

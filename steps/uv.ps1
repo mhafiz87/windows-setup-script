@@ -59,17 +59,8 @@ if ($releaseInfo) {
             Write-Log -Message "uv $installed is older than $latestVersion - upgrading."
         }
 
-        # Download atomically: the final name only exists for complete files.
-        New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
         $zipPath = Join-Path $setupDir $releaseInfo.AssetName
-        if (Test-Path $zipPath) {
-            Write-Log -Message "Using cached archive: $($releaseInfo.AssetName)"
-        } else {
-            $partPath = "$zipPath.part"
-            Write-Log -Message "Downloading $($releaseInfo.TagName): $($releaseInfo.AssetName)"
-            Invoke-WebRequest -UseBasicParsing -Uri $releaseInfo.DownloadUrl -OutFile $partPath
-            Move-Item -Path $partPath -Destination $zipPath -Force
-        }
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
 
         if ($global:WindowsSetupDownloadOnly) {
             Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."

@@ -134,7 +134,8 @@ function Get-InstalledVersion {
 function Invoke-SetupDownload {
     param(
         [Parameter(Mandatory)][string]$Url,
-        [Parameter(Mandatory)][string]$DestinationPath
+        [Parameter(Mandatory)][string]$DestinationPath,
+        [int]$TimeoutSec = 120
     )
 
     # Cache by filename (which embeds the version); .part keeps the final name
@@ -149,11 +150,26 @@ function Invoke-SetupDownload {
 
     # Mirrors (gyan.dev included) drop long transfers when they are busy; retry
     # from scratch a few times instead of aborting the whole setup run.
+    # -TimeoutSec is what makes a hung mirror recoverable: a socket that accepts
+    # and then goes silent would otherwise wait forever, so the retry below
+    # never runs. It bounds the wait for the response, not the body.
     $attempts = 3
     for ($attempt = 1; $attempt -le $attempts; $attempt++) {
         Write-Log -Message "Downloading $leaf (attempt $attempt of $attempts)"
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partPath
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partPath -TimeoutSec $TimeoutSec -PassThru
+
+            # pwsh 7 throws when a body ends early; 5.1 reports it as a complete
+            # download, so compare the bytes against the length the server
+            # declared - a truncated installer would otherwise be cached and
+            # reused by every later run. No response means no declared length to
+            # check. 5.1 returns the header as a string, 7 as a string[].
+            $size = (Get-Item $partPath -ErrorAction SilentlyContinue).Length
+            $declared = if ($response) { [string](@($response.Headers['Content-Length']) -join '') } else { '' }
+            if ($declared -and [long]$declared -ne $size) {
+                throw "Downloaded $size bytes; the server declared $declared"
+            }
+
             Move-Item -Path $partPath -Destination $DestinationPath -Force
             $sizeMb = [math]::Round((Get-Item $DestinationPath -ErrorAction SilentlyContinue).Length / 1MB)
             Write-Log -Message "Downloaded $leaf ($sizeMb MB)"
@@ -248,6 +264,31 @@ function Get-RedirectLocation {
     }
 }
 
+function Invoke-SetupRequest {
+    param(
+        [Parameter(Mandatory)][string]$Uri,
+        [Parameter(Mandatory)][string]$Description,  # logged when an attempt fails
+        [int]$TimeoutSec = 60
+    )
+
+    # Version lookups hit the same flaky hosts as the downloads, so they get the
+    # same treatment: bounded attempts, then give up. -TimeoutSec keeps a socket
+    # that accepts and then goes silent from stalling the run.
+    $attempts = 3
+    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+        # GitHub and gyan.dev reject pre-TLS 1.2; 5.1's default can lag on locked-down machines.
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        try {
+            return Invoke-RestMethod -UseBasicParsing -Uri $Uri `
+                -Headers @{ 'User-Agent' = 'windows-setup-script' } -TimeoutSec $TimeoutSec
+        } catch {
+            if ($attempt -eq $attempts) { throw }
+            Write-Log -Level WARN -Message "$Description attempt $attempt failed, retrying: $($_.Exception.Message)"
+            Start-Sleep -Seconds (5 * $attempt)
+        }
+    }
+}
+
 function Get-NewestReleaseAsset {
     param(
         [Parameter(Mandatory)]
@@ -257,12 +298,9 @@ function Get-NewestReleaseAsset {
         [int]$PerPage = 30
     )
 
-    # GitHub rejects pre-TLS 1.2 requests; 5.1's default can lag on locked-down machines.
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-
-    $releases = Invoke-RestMethod -UseBasicParsing `
+    $releases = Invoke-SetupRequest `
         -Uri "https://api.github.com/repos/$Repo/releases?per_page=$PerPage" `
-        -Headers @{ 'User-Agent' = 'windows-setup-script' }
+        -Description "GitHub release lookup ($Repo)"
 
     foreach ($r in $releases) {
         if ($r.prerelease -or $r.draft) { continue }

@@ -41,11 +41,9 @@ $archiveUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z'
 Write-Log -Message 'Looking up the latest FFmpeg release on gyan.dev...'
 $latestVersion = $null
 try {
-    # 5.1's default TLS can lag; gyan.dev requires TLS 1.2. Invoke-RestMethod
-    # returns a string on 7 and a decimal on 5.1; -match coerces invariantly.
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $verText = Invoke-RestMethod -UseBasicParsing -Uri $verUrl `
-        -Headers @{ 'User-Agent' = 'windows-setup-script' }
+    # Invoke-RestMethod returns a string on 7 and a decimal on 5.1; -match
+    # coerces invariantly.
+    $verText = Invoke-SetupRequest -Uri $verUrl -Description 'gyan.dev version lookup'
     if ($verText -match '(\d+(\.\d+)+)') {
         $latestVersion = [version]$Matches[1]
         Write-Log -Message "Resolved release: ffmpeg-release-full $latestVersion"

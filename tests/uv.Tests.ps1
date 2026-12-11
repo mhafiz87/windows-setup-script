@@ -92,7 +92,7 @@ Describe 'steps/uv.ps1' {
 
         $log = Get-Content $global:uvStepLog -Raw
         $log | Should -Match 'upgrading'
-        $log | Should -Match 'Downloading 0\.13\.13'
+        $log | Should -Match 'Downloading uv-.*-pc-windows-msvc\.zip'
         $log | Should -Match 'Installed uv\.exe'
         $global:uvPythonInstallCalls | Should -Be 1
         Should -Invoke Copy-Item -Exactly -Times 3

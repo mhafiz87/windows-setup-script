@@ -22,9 +22,8 @@ if ($installed) {
 $releaseInfo = $null
 try {
     $manifestBase = 'manifests/v/VideoLAN/VLC'
-    $headers = @{ 'User-Agent' = 'windows-setup-script' }
     Write-Log -Message 'Looking up the latest VLC release...'
-    $dirs = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Headers $headers
+    $dirs = Invoke-SetupRequest -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Description 'winget manifest listing'
 
     $latestFolder = $null
     $latestFolderVersion = $null
@@ -40,7 +39,7 @@ try {
     }
 
     if ($latestFolder) {
-        $yaml = Invoke-RestMethod -UseBasicParsing -Uri "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$manifestBase/$latestFolder/VideoLAN.VLC.installer.yaml" -Headers $headers
+        $yaml = Invoke-SetupRequest -Uri "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$manifestBase/$latestFolder/VideoLAN.VLC.installer.yaml" -Description 'winget installer manifest'
         $arch = Get-WindowsArch
         $suffix = if ($arch -eq 'arm64') { 'winarm64' } else { 'win64' }
         $pattern = 'InstallerUrl:\s*(https://download\.videolan\.org/pub/videolan/vlc/([\d.]+)/' + $suffix + '/vlc-[\d.]+-' + $suffix + '\.msi)'

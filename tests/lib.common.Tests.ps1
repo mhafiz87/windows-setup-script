@@ -98,6 +98,52 @@ Describe 'steps/lib/common.ps1' {
             Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Download attempt 1 failed, retrying'
         }
 
+        It 'passes a timeout so a hung mirror cannot stall the run' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-timeout.log'
+            Mock Test-Path { return $false }  # nothing cached
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Invoke-WebRequest { }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip')
+
+            Should -Invoke Invoke-WebRequest -ParameterFilter { $TimeoutSec -gt 0 }
+        }
+
+        It 'rejects a download shorter than the declared length' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-truncated.log'
+            Mock Test-Path { return $false }  # nothing cached
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Start-Sleep { }
+            # 5.1 accepts a body that ends early, so the helper compares sizes.
+            Mock Invoke-WebRequest {
+                param($OutFile)
+                Set-Content -Path $OutFile -Value 'short' -NoNewline  # 5 bytes
+                [pscustomobject]@{ Headers = @{ 'Content-Length' = '100' } }
+            }
+
+            { Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip') } | Should -Throw
+            Should -Invoke Invoke-WebRequest -Exactly -Times 3  # retried, then gave up
+            Should -Invoke Move-Item -Exactly -Times 0          # never cached
+        }
+
+        It 'accepts a download that matches the declared length' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-complete.log'
+            Mock Test-Path { return $false }  # nothing cached
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Invoke-WebRequest {
+                param($OutFile)
+                Set-Content -Path $OutFile -Value '12345' -NoNewline
+                [pscustomobject]@{ Headers = @{ 'Content-Length' = '5' } }
+            }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip')
+
+            Should -Invoke Move-Item -Exactly -Times 1
+        }
+
         It 'skips the download when the file is already cached' {
             $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-cached.log'
             Mock Test-Path { return $true }
@@ -152,6 +198,33 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Invoke-SetupRequest' {
+        It 'retries a failed lookup and succeeds on a later attempt' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'request.log'
+            Mock Start-Sleep { }
+            $global:requestAttempts = 0
+            Mock Invoke-RestMethod {
+                $global:requestAttempts++
+                if ($global:requestAttempts -eq 1) { throw 'API down' }
+                return 'ok'
+            }
+
+            Invoke-SetupRequest -Uri 'https://example.invalid/x' -Description 'test lookup' | Should -Be 'ok'
+
+            Should -Invoke Invoke-RestMethod -Exactly -Times 2
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'test lookup attempt 1 failed, retrying'
+        }
+
+        It 'gives up after the last attempt' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'request-giveup.log'
+            Mock Start-Sleep { }
+            Mock Invoke-RestMethod { throw 'API down' }
+
+            { Invoke-SetupRequest -Uri 'https://example.invalid/x' -Description 'test lookup' } | Should -Throw
+            Should -Invoke Invoke-RestMethod -Exactly -Times 3
+        }
+    }
+
     Describe 'Get-NewestReleaseAsset' {
         BeforeAll {
             function Get-FakeReleaseResponse {
@@ -200,6 +273,7 @@ Describe 'steps/lib/common.ps1' {
         }
 
         It 'throws when the API fails' {
+            Mock Start-Sleep { }  # the helper retries before giving up
             Mock Invoke-RestMethod { throw 'API down' }
             { Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '.*' } | Should -Throw
         }
