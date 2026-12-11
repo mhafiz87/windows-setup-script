@@ -28,7 +28,7 @@ Describe 'steps/ffmpeg.ps1' {
         }
         Mock Get-Content { return $global:ffmpegMarkerVersion }
         Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
-        Mock Expand-Archive { throw 'extract must not happen on the skip path' }
+        Mock Expand-SetupArchive { throw 'extract must not happen on the skip path' }
         Mock Move-Item { throw 'move must not happen on the skip path' }
         Mock Out-File { throw 'marker must not be rewritten on the skip path' }
         Mock Add-BinDirToUserPath { }  # never touch the real user PATH
@@ -39,7 +39,7 @@ Describe 'steps/ffmpeg.ps1' {
         $log | Should -Match 'up to date'
         $log | Should -Match 'nothing to do'
         Should -Invoke Invoke-WebRequest -Exactly -Times 0
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0
     }
 
@@ -55,9 +55,9 @@ Describe 'steps/ffmpeg.ps1' {
         Mock Move-Item { }
         # Create the archive root folder in the temp extract dir; Move-Item and
         # Out-File are mocked so the real ~\.local\ffmpeg is never touched.
-        Mock Expand-Archive {
-            param($Path, $DestinationPath, $Force)
-            New-Item -ItemType Directory -Path (Join-Path $DestinationPath 'ffmpeg-9.1-essentials_build') -Force | Out-Null
+        Mock Expand-SetupArchive {
+            param($Path, $DestinationPath)
+            New-Item -ItemType Directory -Path (Join-Path $DestinationPath 'ffmpeg-9.1-full_build') -Force | Out-Null
         }
         Mock Out-File { }
         Mock Add-BinDirToUserPath { }  # never touch the real user PATH
@@ -66,9 +66,9 @@ Describe 'steps/ffmpeg.ps1' {
 
         $log = [System.IO.File]::ReadAllText($global:ffmpegStepLog)
         $log | Should -Match 'Installed FFmpeg 9\.1'
-        $log | Should -Match 'Resolved release: ffmpeg-release-essentials 9\.1'
+        $log | Should -Match 'Resolved release: ffmpeg-release-full 9\.1'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 1
+        Should -Invoke Expand-SetupArchive -Exactly -Times 1
         Should -Invoke Out-File -Exactly -Times 1
     }
 
@@ -85,9 +85,9 @@ Describe 'steps/ffmpeg.ps1' {
         Mock Get-Content { return $global:ffmpegMarkerVersion }
         Mock Invoke-WebRequest { }
         Mock Move-Item { }
-        Mock Expand-Archive {
-            param($Path, $DestinationPath, $Force)
-            New-Item -ItemType Directory -Path (Join-Path $DestinationPath 'ffmpeg-9.1-essentials_build') -Force | Out-Null
+        Mock Expand-SetupArchive {
+            param($Path, $DestinationPath)
+            New-Item -ItemType Directory -Path (Join-Path $DestinationPath 'ffmpeg-9.1-full_build') -Force | Out-Null
         }
         Mock Out-File { }
         Mock Add-BinDirToUserPath { }
@@ -98,7 +98,7 @@ Describe 'steps/ffmpeg.ps1' {
         $log | Should -Match 'FFmpeg 9\.0 is older than 9\.1 - upgrading'
         $log | Should -Match 'Installed FFmpeg 9\.1'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 1
+        Should -Invoke Expand-SetupArchive -Exactly -Times 1
     }
 
     It 'downloads the archive without extracting in download-only mode' {
@@ -112,7 +112,7 @@ Describe 'steps/ffmpeg.ps1' {
         }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
-        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
         Mock Out-File { throw 'marker must not be written in download-only mode' }
         Mock Add-BinDirToUserPath { }
         try {
@@ -123,7 +123,7 @@ Describe 'steps/ffmpeg.ps1' {
         $log = [System.IO.File]::ReadAllText($global:ffmpegStepLog)
         $log | Should -Match 'download-only'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0
     }
 }

@@ -146,9 +146,45 @@ function Invoke-SetupDownload {
     }
     New-Item -ItemType Directory -Path (Split-Path $DestinationPath -Parent) -Force | Out-Null
     $partPath = "$DestinationPath.part"
-    Write-Log -Message "Downloading $leaf"
-    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partPath
-    Move-Item -Path $partPath -Destination $DestinationPath -Force
+
+    # Mirrors (gyan.dev included) drop long transfers when they are busy; retry
+    # from scratch a few times instead of aborting the whole setup run.
+    $attempts = 3
+    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+        Write-Log -Message "Downloading $leaf (attempt $attempt of $attempts)"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partPath
+            Move-Item -Path $partPath -Destination $DestinationPath -Force
+            $sizeMb = [math]::Round((Get-Item $DestinationPath -ErrorAction SilentlyContinue).Length / 1MB)
+            Write-Log -Message "Downloaded $leaf ($sizeMb MB)"
+            return
+        } catch {
+            Remove-Item $partPath -Force -ErrorAction SilentlyContinue
+            if ($attempt -eq $attempts) { throw }
+            Write-Log -Level WARN -Message "Download attempt $attempt failed, retrying: $($_.Exception.Message)"
+            Start-Sleep -Seconds (5 * $attempt)
+        }
+    }
+}
+
+function Expand-SetupArchive {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    # .zip is native to PowerShell. .7z (gyan.dev's full FFmpeg build) goes
+    # through the bsdtar that ships with Windows 11 (System32\tar.exe) and reads
+    # 7-Zip archives; the System32 path avoids picking up GNU tar from Git.
+    if ($Path -like '*.7z') {
+        New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
+        & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $Path -C $DestinationPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar.exe failed to extract $Path (exit code $LASTEXITCODE)."
+        }
+    } else {
+        Expand-Archive -Path $Path -DestinationPath $DestinationPath -Force
+    }
 }
 
 function Install-MsiSilently {

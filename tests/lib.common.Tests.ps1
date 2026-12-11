@@ -79,6 +79,45 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Invoke-SetupDownload' {
+        It 'retries a failed download and succeeds on a later attempt' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download.log'
+            Mock Test-Path { return $false }  # nothing cached
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Start-Sleep { }
+            $global:downloadAttempts = 0
+            Mock Invoke-WebRequest {
+                $global:downloadAttempts++
+                if ($global:downloadAttempts -eq 1) { throw 'connection reset' }
+            }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip')
+
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Download attempt 1 failed, retrying'
+        }
+
+        It 'skips the download when the file is already cached' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-cached.log'
+            Mock Test-Path { return $true }
+            Mock Invoke-WebRequest { throw 'cached file must not be re-downloaded' }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip')
+
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Using cached installer: x.zip'
+        }
+    }
+
+    Describe 'Expand-SetupArchive' {
+        It 'extracts .zip through Expand-Archive' {
+            Mock Expand-Archive { }
+            Expand-SetupArchive -Path (Join-Path $TestDrive 'x.zip') -DestinationPath $TestDrive
+            Should -Invoke Expand-Archive -Exactly -Times 1
+        }
+    }
+
     Describe 'Get-WindowsArch' {
         BeforeAll {
             $script:origArch = $env:PROCESSOR_ARCHITECTURE

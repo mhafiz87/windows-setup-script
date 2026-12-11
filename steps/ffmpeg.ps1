@@ -1,11 +1,13 @@
 #Requires -Version 5.1
-# Step: install or upgrade FFmpeg per-user from gyan.dev (release-essentials).
+# Step: install or upgrade FFmpeg per-user from gyan.dev (release-full).
 # gyan.dev exposes the current release as a one-line .ver API, so the version
-# comparison works like the other steps; the zip asset name is fixed while the
+# comparison works like the other steps; the asset name is fixed while the
 # archive's root folder carries the version, so the extracted tree is located
-# by its bin\ffmpeg.exe instead of a derived folder name. Builds are x64-only
-# (ARM64 runs them under Windows emulation) and fully static, so the whole tree
-# is extracted to a per-user directory and its bin/ goes on PATH. Idempotent:
+# by its bin\ffmpeg.exe instead of a derived folder name. The full build ships
+# only as .7z, which Expand-SetupArchive extracts with Windows' bundled tar.
+# Builds are x64-only (ARM64 runs them under Windows emulation) and fully
+# static, so the whole tree is extracted to a per-user directory and its bin/
+# goes on PATH. Idempotent:
 # skips when the marker already matches the latest release. No elevation. A
 # pre-existing FFmpeg on PATH (e.g. a manual C:\ffmpeg) shadows the per-user
 # install because machine PATH precedes user PATH; it is left untouched but
@@ -32,9 +34,9 @@ if (Test-Path $markerPath) {
     }
 }
 
-# --- Desired state: newest gyan.dev release-essentials build ---
-$verUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.ver'
-$zipUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+# --- Desired state: newest gyan.dev release-full build ---
+$verUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z.ver'
+$archiveUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z'
 
 Write-Log -Message 'Looking up the latest FFmpeg release on gyan.dev...'
 $latestVersion = $null
@@ -46,7 +48,7 @@ try {
         -Headers @{ 'User-Agent' = 'windows-setup-script' }
     if ($verText -match '(\d+(\.\d+)+)') {
         $latestVersion = [version]$Matches[1]
-        Write-Log -Message "Resolved release: ffmpeg-release-essentials $latestVersion"
+        Write-Log -Message "Resolved release: ffmpeg-release-full $latestVersion"
     } else {
         Write-Log -Level WARN -Message "Unparseable version '$verText' at $verUrl - treating as no release."
     }
@@ -69,19 +71,19 @@ if ($latestVersion) {
         }
 
         # Cache by version so a new release re-downloads.
-        $zipPath = Join-Path $setupDir ('ffmpeg-release-essentials-{0}.zip' -f $latestVersion)
-        Invoke-SetupDownload -Url $zipUrl -DestinationPath $zipPath
+        $archivePath = Join-Path $setupDir ('ffmpeg-release-full-{0}.7z' -f $latestVersion)
+        Invoke-SetupDownload -Url $archiveUrl -DestinationPath $archivePath
 
         if ($global:WindowsSetupDownloadOnly) {
-            Write-Log -Message 'download-only: fetched ffmpeg-release-essentials.zip, not extracting.'
+            Write-Log -Message 'download-only: fetched ffmpeg-release-full.7z, not extracting.'
         } else {
             $extractDir = Join-Path $env:TEMP ('ffmpeg-extract-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
             try {
-                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                Expand-SetupArchive -Path $archivePath -DestinationPath $extractDir
                 # Find the tree that holds bin\ffmpeg.exe; the root folder is
-                # versioned (e.g. ffmpeg-9.1-essentials_build) while the asset
-                # name is fixed, so it cannot be derived from the download.
+                # versioned (e.g. ffmpeg-9.1-full_build) while the asset name
+                # is fixed, so it cannot be derived from the download.
                 $srcRoot = $extractDir
                 foreach ($dir in (Get-ChildItem $extractDir -Directory)) {
                     if (Test-Path (Join-Path $dir.FullName 'bin\ffmpeg.exe')) {
@@ -90,7 +92,7 @@ if ($latestVersion) {
                     }
                 }
                 if (-not (Test-Path (Join-Path $srcRoot 'bin\ffmpeg.exe'))) {
-                    throw 'Expected bin\ffmpeg.exe not found in ffmpeg-release-essentials.zip'
+                    throw 'Expected bin\ffmpeg.exe not found in ffmpeg-release-full.7z'
                 }
                 if (Test-Path $ffmpegRoot) { Remove-Item $ffmpegRoot -Recurse -Force }
                 New-Item -ItemType Directory -Path (Split-Path $ffmpegRoot -Parent) -Force | Out-Null
