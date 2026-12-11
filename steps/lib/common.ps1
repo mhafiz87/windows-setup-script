@@ -443,3 +443,29 @@ function Install-SetupReleaseExe {
         }
     }
 }
+
+function Get-VsWorkloadInstallPath {
+    param(
+        [Parameter(Mandatory)][string]$WorkloadId,
+        # vswhere ships with the Visual Studio Installer; the path is its
+        # documented location. Tests pass a stub.
+        [string]$VsWherePath = (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe')
+    )
+
+    # Query the Visual Studio Installer instead of scanning for binaries: the
+    # answer is 'does this workload exist', not 'did some VS product leave a
+    # cl.exe behind'. No vswhere means no VS product was ever installed.
+    if (-not (Test-Path $VsWherePath)) { return $null }
+
+    # -requires filters to installations that carry the workload and -latest
+    # keeps the answer deterministic when several share it. vswhere exits 0 with
+    # empty stdout when nothing matches; stderr is dropped so a diagnostic line
+    # can never be mistaken for a path.
+    $ErrorActionPreference = 'Continue'
+    $paths = @(& $VsWherePath -products '*' -requires $WorkloadId -property installationPath -latest 2>$null)
+
+    foreach ($path in $paths) {
+        if (-not [string]::IsNullOrWhiteSpace("$path")) { return "$path".Trim() }
+    }
+    return $null
+}

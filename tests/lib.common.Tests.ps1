@@ -459,4 +459,29 @@ Describe 'steps/lib/common.ps1' {
             $log | Should -Match 'already resolves on PATH'
         }
     }
+
+    Describe 'Get-VsWorkloadInstallPath' {
+        It 'returns the installation path vswhere reports' {
+            $fake = Join-Path $TestDrive 'vswhere-found.bat'
+            "@echo off`necho C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools" |
+                Set-Content -Path $fake -Encoding ascii
+
+            Get-VsWorkloadInstallPath -WorkloadId 'Microsoft.VisualStudio.Workload.VCTools' `
+                -VsWherePath $fake |
+                Should -Be 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools'
+        }
+
+        It 'returns null when vswhere is absent' {
+            Get-VsWorkloadInstallPath -WorkloadId 'Microsoft.VisualStudio.Workload.VCTools' `
+                -VsWherePath (Join-Path $TestDrive 'missing.exe') | Should -BeNull
+        }
+
+        It 'returns null when vswhere reports no matching installation' {
+            $fake = Join-Path $TestDrive 'vswhere-empty.bat'
+            '@echo off' | Set-Content -Path $fake -Encoding ascii
+
+            Get-VsWorkloadInstallPath -WorkloadId 'Microsoft.VisualStudio.Workload.VCTools' `
+                -VsWherePath $fake | Should -BeNull
+        }
+    }
 }

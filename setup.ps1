@@ -33,6 +33,7 @@ $steps = @(
     'steps\jq.ps1'
     'steps\bat.ps1'
     'steps\ripgrep.ps1'
+    'steps\vs_buildtools.ps1'
 )
 
 Initialize-SetupLog

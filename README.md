@@ -39,6 +39,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 15 | `steps/jq.ps1` | jq, latest release; `jq-windows-<arch>.exe` copied into `~\.local\bin` as `jq.exe` | Per-user (`~\.local\bin`) | None |
 | 16 | `steps/bat.ps1` | bat, latest release; `bat.exe` copied into `~\.local\bin` | Per-user (`~\.local\bin`) | None |
 | 17 | `steps/ripgrep.ps1` | ripgrep, latest release; `rg.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
+| 18 | `steps/vs_buildtools.ps1` | Visual Studio Build Tools, stable bootstrapper, MSVC x64/x86 workload only (`Microsoft.VisualStudio.Workload.VCTools`); `vswhere` skips an existing install; pending reboot warned, not fatal | Machine-wide (`Program Files (x86)`) | UAC |
 
 ## Tests
 
