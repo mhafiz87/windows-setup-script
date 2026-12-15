@@ -16,6 +16,8 @@ if ($DownloadOnly) {
 
 # Steps run top to bottom; append new steps at the end.
 $steps = @(
+    # First: later steps (and un-elevated shells) rely on Developer Mode for symlinks.
+    'steps\developer-mode.ps1'
     'steps\powershell7.ps1'
     'steps\python-aliases.ps1'
     'steps\7zip.ps1'
