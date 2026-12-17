@@ -561,6 +561,82 @@ function Install-SetupReleaseExe {
     }
 }
 
+function Get-SetupModuleVersion {
+    param(
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    # Newest copy of a module anywhere on the module path, or $null. Wrapped
+    # so tests can stub it instead of mocking the Get-Module cmdlet.
+    $cmd = Get-Module -Name $Name -ListAvailable |
+        Sort-Object Version -Descending | Select-Object -First 1
+    if ($cmd) { return $cmd.Version }
+    return $null
+}
+
+function Install-SetupPsModule {
+    param(
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    # Per-user PSGallery module install for PowerShell 7: the CurrentUser
+    # scope lands in ~\Documents\PowerShell\Modules, which precedes the
+    # bundled $PSHOME\Modules on PSModulePath. Idempotent: skipped when the
+    # newest available copy already matches the latest PSGallery version.
+    # No elevation; the step re-invokes this under pwsh 7.
+    $installed = Get-SetupModuleVersion -Name $Name
+    if ($installed) { Write-Log -Message "Installed ${Name}: $installed" }
+
+    # --- Desired state: latest on PSGallery ---
+    Write-Log -Message "Looking up the latest $Name on PSGallery..."
+    $found = $null
+    $lookupError = $null
+    try {
+        $found = Find-Module -Name $Name -ErrorAction Stop
+    } catch {
+        $lookupError = $_.Exception.Message
+    }
+
+    if ($lookupError) {
+        if ($installed) {
+            # A working install should not hard-fail on a transient lookup error.
+            Write-Log -Level WARN -Message "PSGallery lookup failed, keeping installed ${Name} $installed - skipping update: $lookupError"
+            return
+        }
+        throw "Cannot proceed: ${Name} is not installed and the PSGallery lookup failed: $lookupError"
+    }
+    if (-not $found) {
+        # Definitive absence, not a transient error: a wrong name must surface.
+        throw "${Name} was not found on PSGallery - check the module list for a typo."
+    }
+
+    $latest = $found.Version
+    Write-Log -Message "Resolved latest: ${Name} $latest"
+
+    if ($installed -and $installed -ge $latest) {
+        Write-Log -Message "${Name} $installed is up to date (latest: $latest) - nothing to do."
+        return
+    }
+    if ($installed) {
+        Write-Log -Message "${Name} $installed is older than $latest - upgrading."
+    }
+
+    Write-Log -Message "Installing ${Name} $latest (CurrentUser scope)..."
+    # -Force -AllowClobber keep the install fully unattended.
+    Install-Module -Name $Name -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop
+
+    # --- Verify ---
+    $verified = Get-SetupModuleVersion -Name $Name
+    if (-not $verified) {
+        throw "${Name} is not visible on the module path after install."
+    }
+    if ($verified -lt $latest) {
+        Write-Log -Level WARN -Message "${Name} reports $verified, expected $latest."
+    } else {
+        Write-Log -Message "${Name}: $verified"
+    }
+}
+
 function Get-SetupFileVersion {
     param(
         [Parameter(Mandatory)][string]$Path

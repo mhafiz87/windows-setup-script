@@ -696,6 +696,104 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Install-SetupPsModule' {
+        BeforeEach {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'psmodule.log'
+            if (Test-Path $global:WindowsSetupLogPath) { Remove-Item $global:WindowsSetupLogPath -Force }
+            $global:psModuleInstalledVersion = $null
+            $global:psModuleGalleryVersion = $null
+            $global:psModuleGalleryError = $null
+            $global:psModuleInstallSucceeds = $true
+
+            Mock Find-Module {
+                if ($global:psModuleGalleryError) { throw $global:psModuleGalleryError }
+                if (-not $global:psModuleGalleryVersion) { return }
+                [pscustomobject]@{ Name = 'FakeModule'; Version = $global:psModuleGalleryVersion }
+            }
+            # Get-Module is wrapped in Get-SetupModuleVersion precisely so
+            # tests can stub it instead of mocking the cmdlet.
+            Mock Get-SetupModuleVersion { $global:psModuleInstalledVersion }
+            Mock Install-Module {
+                if ($global:psModuleInstallSucceeds) {
+                    # A successful install makes the new version visible.
+                    $global:psModuleInstalledVersion = $global:psModuleGalleryVersion
+                }
+            }
+        }
+
+        It 'skips when the installed version is already the latest' {
+            $global:psModuleInstalledVersion = [version]'1.2.0'
+            $global:psModuleGalleryVersion = [version]'1.2.0'
+            Mock Install-Module { throw 'no install on the skip path' }
+
+            Install-SetupPsModule -Name 'FakeModule'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'up to date'
+            Should -Invoke Install-Module -Exactly -Times 0
+        }
+
+        It 'installs the module when it is missing' {
+            $global:psModuleGalleryVersion = [version]'1.2.0'
+
+            Install-SetupPsModule -Name 'FakeModule'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'FakeModule: 1\.2\.0'
+            Should -Invoke Install-Module -Exactly -Times 1 -ParameterFilter {
+                $Name -eq 'FakeModule' -and $Scope -eq 'CurrentUser'
+            }
+        }
+
+        It 'upgrades when the installed version is older' {
+            $global:psModuleInstalledVersion = [version]'1.0.0'
+            $global:psModuleGalleryVersion = [version]'1.2.0'
+
+            Install-SetupPsModule -Name 'FakeModule'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'older than 1\.2\.0 - upgrading'
+            Should -Invoke Install-Module -Exactly -Times 1
+        }
+
+        It 'throws when the module is not on PSGallery' {
+            # Definitive absence is a typo in the module list, not a transient
+            # error: it must surface even when a copy is installed.
+            $global:psModuleInstalledVersion = [version]'1.0.0'
+
+            { Install-SetupPsModule -Name 'NoSuchModule' } | Should -Throw '*not found on PSGallery*'
+        }
+
+        It 'keeps the installed copy when the lookup fails' {
+            $global:psModuleInstalledVersion = [version]'1.0.0'
+            $global:psModuleGalleryError = 'PSGallery unreachable'
+            Mock Install-Module { throw 'no install on the lookup-failure path' }
+
+            Install-SetupPsModule -Name 'FakeModule'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'keeping installed FakeModule 1\.0\.0'
+            Should -Invoke Install-Module -Exactly -Times 0
+        }
+
+        It 'throws when the lookup fails and nothing is installed' {
+            $global:psModuleGalleryError = 'PSGallery unreachable'
+
+            { Install-SetupPsModule -Name 'FakeModule' } | Should -Throw '*Cannot proceed*'
+        }
+
+        It 'warns when the module still reports an older version after install' {
+            $global:psModuleInstalledVersion = [version]'1.0.0'
+            $global:psModuleGalleryVersion = [version]'1.2.0'
+            $global:psModuleInstallSucceeds = $false  # the path copy never updates
+
+            Install-SetupPsModule -Name 'FakeModule'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'reports 1\.0\.0, expected 1\.2\.0'
+        }
+    }
+
     Describe 'Get-VsWorkloadInstallPath' {
         It 'returns the installation path vswhere reports' {
             $fake = Join-Path $TestDrive 'vswhere-found.bat'

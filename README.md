@@ -51,6 +51,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 20 | `steps/obsidian.ps1` | Obsidian, latest NSIS `Obsidian-<ver>.exe` from `obsidianmd/obsidian-releases` (no arm64 asset — ARM64 runs the x64 build under emulation); installed version from the uninstall entry with the exe version resource as fallback | Per-user (`%LOCALAPPDATA%`) | None |
 | 21 | `steps/opencode.ps1` | OpenCode CLI, latest npm release (`@opencode/cli`) installed via npm under the fnm Node (the documented Windows route; the postinstall picks the platform binary); version-compared against the npm registry; non-fnm copy flagged in log | Per-user (fnm-managed) | None |
 | 22 | `steps/llama-swap.ps1` | llama-swap, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); integer version tags (`v283`) handled with a digit-only version pattern | Per-user (`~\.local\bin`) | None |
+| 23 | `steps/powershell-modules.ps1` | PowerShell 7 modules (Terminal-Icons, 7Zip4Powershell, PSFzf, PSTree), latest from PSGallery; re-invoked under pwsh 7 when setup runs on 5.1; PSReadLine left to the copy bundled with pwsh | Per-user (`~\Documents\PowerShell\Modules`) | None |
 
 ## Tests
 

@@ -45,6 +45,7 @@ $steps = @(
     'steps\obsidian.ps1'
     'steps\opencode.ps1'
     'steps\llama-swap.ps1'
+    'steps\powershell-modules.ps1'
 )
 
 Initialize-SetupLog
