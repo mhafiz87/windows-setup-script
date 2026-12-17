@@ -419,6 +419,18 @@ function Get-NewestReleaseAsset {
     return $null
 }
 
+function ConvertTo-SetupVersion {
+    param(
+        [Parameter(Mandatory)][string]$Text
+    )
+
+    # System.Version needs at least major.minor from a string; integer-only
+    # versions (llama-swap tags like v283) pad to N.0 so the [version]
+    # comparisons used everywhere else keep working.
+    if ($Text -notmatch '\.') { $Text = "$Text.0" }
+    return [version]$Text
+}
+
 function Get-SetupExeVersion {
     param(
         [Parameter(Mandatory)][string]$ExePath,
@@ -437,7 +449,7 @@ function Get-SetupExeVersion {
     $out = @(& $ExePath --version 2>&1)
 
     foreach ($line in $out) {
-        if ("$line" -match $VersionPattern) { return [version]$Matches[1] }
+        if ("$line" -match $VersionPattern) { return ConvertTo-SetupVersion -Text $Matches[1] }
     }
     return $null
 }
@@ -448,7 +460,10 @@ function Install-SetupReleaseExe {
         [Parameter(Mandatory)][string]$AssetPattern,  # arch-specific regex over asset names
         [Parameter(Mandatory)][string]$TargetExe,     # leaf name in ~\.local\bin, e.g. 'rg.exe'
         [Parameter(Mandatory)][string]$CommandName,   # what the user types, for the shadow warning
-        [string]$SourceExe                            # exe inside a zip; unused for a bare exe
+        [string]$SourceExe,                           # exe inside a zip; unused for a bare exe
+        # Must capture the version in group 1. The default covers x.y.z tags;
+        # integer-tag repos (llama-swap: v283) pass '(\d+)'.
+        [string]$VersionPattern = '(\d+\.\d+(?:\.\d+)?)'
     )
 
     # Per-user install for tools that ship one self-contained executable: the exe
@@ -459,9 +474,8 @@ function Install-SetupReleaseExe {
     $setupDir = Join-Path $repoRoot 'setup'
     $binDir = Join-Path $env:USERPROFILE '.local\bin'
     $targetPath = Join-Path $binDir $TargetExe
-    $versionPattern = '(\d+\.\d+(?:\.\d+)?)'
 
-    $installed = Get-SetupExeVersion -ExePath $targetPath -VersionPattern $versionPattern
+    $installed = Get-SetupExeVersion -ExePath $targetPath -VersionPattern $VersionPattern
     if ($installed) { Write-Log -Message "Installed $CommandName (per-user): $installed" }
 
     # --- Desired state: newest release ---
@@ -479,10 +493,10 @@ function Install-SetupReleaseExe {
     }
 
     $latestVersion = $null
-    if ($releaseInfo -and $releaseInfo.TagName -match $versionPattern) {
-        # Tags differ per repo ('v0.75.0', 'jq-1.8.2', '16.0.0'); the version is
-        # the leading number in all of them.
-        $latestVersion = [version]$Matches[1]
+    if ($releaseInfo -and $releaseInfo.TagName -match $VersionPattern) {
+        # Tags differ per repo ('v0.75.0', 'jq-1.8.2', '16.0.0', 'v283'); the
+        # version is the leading number in all of them.
+        $latestVersion = ConvertTo-SetupVersion -Text $Matches[1]
         Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
     } elseif ($releaseInfo) {
         Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
@@ -502,7 +516,7 @@ function Install-SetupReleaseExe {
         # Cache by version. jq's asset names carry no version, and an unversioned
         # cache entry would be reused by every later run.
         $cacheLeaf = $releaseInfo.AssetName
-        if ($cacheLeaf -notmatch $versionPattern) {
+        if ($cacheLeaf -notmatch $VersionPattern) {
             $cacheLeaf = '{0}-{1}' -f $latestVersion, $cacheLeaf
         }
         $downloadPath = Join-Path $setupDir $cacheLeaf

@@ -453,6 +453,17 @@ Describe 'steps/lib/common.ps1' {
                 -VersionPattern '(\d+\.\d+(?:\.\d+)?)' | ForEach-Object { $_.ToString() } | Should -Be '1.8.2'
         }
 
+        It 'parses an integer version from vNNN-style output' {
+            # llama-swap reports 'version: v280 (commit), built at <date>'; the
+            # digit-only pattern must pick the version, not a digit in the date.
+            # Integer versions pad to N.0: System.Version needs major.minor.
+            $intExe = Join-Path $TestDrive 'fake-int-tool.bat'
+            'echo version: v280 (acb9e0b), built at 2026-12-07T04:25:33Z' |
+                Set-Content -Path $intExe -Encoding ascii
+            Get-SetupExeVersion -ExePath $intExe -VersionPattern '(\d+)' |
+                ForEach-Object { $_.ToString() } | Should -Be '280.0'
+        }
+
         It 'returns null when the executable is absent' {
             Get-SetupExeVersion -ExePath (Join-Path $TestDrive 'missing.exe') `
                 -VersionPattern '(\d+\.\d+(?:\.\d+)?)' | Should -BeNull
@@ -513,6 +524,24 @@ Describe 'steps/lib/common.ps1' {
                             [pscustomobject]@{
                                 name                 = 'jq-windows-amd64.exe'
                                 browser_download_url = 'https://example.invalid/jq'
+                            }
+                        )
+                    }
+                )
+            }
+
+            function Get-FakeIntegerRelease {
+                # llama-swap style: integer tag (v283) with the version embedded
+                # in the asset name, so the cache leaf keeps the asset name.
+                @(
+                    [pscustomobject]@{
+                        tag_name   = 'v283'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{
+                                name                 = 'llama-swap_283_windows_amd64.zip'
+                                browser_download_url = 'https://example.invalid/llama-swap'
                             }
                         )
                     }
@@ -629,6 +658,41 @@ Describe 'steps/lib/common.ps1' {
 
             $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
             $log | Should -Match 'already resolves on PATH'
+        }
+
+        It 'upgrades with integer-only version tags' {
+            Mock Invoke-RestMethod { Get-FakeIntegerRelease }
+            # Installed versions come from Get-SetupExeVersion, which pads
+            # integers to N.0 (System.Version needs major.minor).
+            $global:releaseInstalledVersion = [version]'280.0'
+            # The Expand-SetupArchive stub creates this name; the helper must
+            # find it inside the archive under -SourceExe.
+            $global:releaseSourceExe = 'llama-swap.exe'
+
+            Install-SetupReleaseExe -Repo 'fake/llama-swap' -AssetPattern 'llama-swap_\d+_windows_amd64\.zip$' `
+                -TargetExe 'llama-swap.exe' -CommandName 'llama-swap' -SourceExe 'llama-swap.exe' `
+                -VersionPattern '(\d+)'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'older than 283\.0 - upgrading'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+            # The asset name carries the version, so the cache leaf keeps it as-is.
+            $global:releaseDownloaded | Should -BeLike '*llama-swap_283_windows_amd64.zip'
+        }
+
+        It 'skips with integer-only version tags when already latest' {
+            Mock Invoke-RestMethod { Get-FakeIntegerRelease }
+            $global:releaseInstalledVersion = [version]'283.0'
+            Mock Invoke-SetupDownload { throw 'no download on the skip path' }
+            Mock Copy-Item { throw 'no copy on the skip path' }
+
+            Install-SetupReleaseExe -Repo 'fake/llama-swap' -AssetPattern 'llama-swap_\d+_windows_amd64\.zip$' `
+                -TargetExe 'llama-swap.exe' -CommandName 'llama-swap' -SourceExe 'llama-swap.exe' `
+                -VersionPattern '(\d+)'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'up to date'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 0
         }
     }
 
