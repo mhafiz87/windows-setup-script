@@ -2,8 +2,14 @@
 # Orchestrator for the Windows 11 setup. Runs each step in order, stops on first failure.
 # Usage: powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 # Fetch installers without installing them: ... -File .\setup.ps1 -DownloadOnly
+# Skip apps (no install, no download): ... -File .\setup.ps1 -Exclude git,vscode
+# Pick the exclusions interactively: ... -File .\setup.ps1 -ExcludeMenu
 
-param([switch]$DownloadOnly)
+param(
+    [switch]$DownloadOnly,
+    [string[]]$Exclude,   # step names to skip, e.g. 'git', 'vs_buildtools'
+    [switch]$ExcludeMenu  # interactive multi-select of steps to skip
+)
 
 . (Join-Path $PSScriptRoot 'steps\lib\common.ps1')
 
@@ -41,11 +47,29 @@ $steps = @(
 
 Initialize-SetupLog
 
+# --- Exclusions: -Exclude values and/or an -ExcludeMenu selection ---
+# App name = step file name without extension (steps\7zip.ps1 -> 7zip).
+$appNames = @($steps | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
+$exclusion = Resolve-Exclusion -KnownNames $appNames -Requested $Exclude -Menu:$ExcludeMenu
+if ($exclusion.Cancelled) {
+    Write-Log -Level WARN -Message 'Exclusion menu cancelled - aborting setup.'
+    exit 1
+}
+$excluded = $exclusion.Excluded
+if ($excluded.Count -gt 0) {
+    Write-Log -Message "Excluding: $($excluded -join ', ')"
+}
+
 if ($DownloadOnly) {
     Write-Log -Message 'Download-only mode: fetching installers without installing.'
 }
 
 foreach ($step in $steps) {
+    $appName = [IO.Path]::GetFileNameWithoutExtension($step)
+    if ($excluded -contains $appName) {
+        Write-Log -Message "Excluded: $appName - skipping $step"
+        continue
+    }
     $path = Join-Path $PSScriptRoot $step
     Write-Log -Message "=== $step ==="
     try {

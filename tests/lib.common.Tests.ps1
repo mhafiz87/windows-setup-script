@@ -79,6 +79,129 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Show-ExcludeMenu' {
+        # The console seams are mocked: [Console]::ReadKey blocks on redirected
+        # input and [Console]::CursorTop throws on redirected output (CI pipes
+        # both), so tests script keys through Read-ConsoleKey and stub out
+        # Write-ExcludeMenu rendering. The menu only reads .Key off each key,
+        # so queued stubs carry just that.
+        It 'returns the item toggled with Space' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            Show-ExcludeMenu -Items @('a', 'b', 'c') | Should -Be 'b'
+        }
+
+        It 'keeps every toggled item in list order' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            $result = Show-ExcludeMenu -Items @('a', 'b', 'c')
+            $result.Count | Should -Be 2
+            $result[0] | Should -Be 'b'
+            $result[1] | Should -Be 'c'
+        }
+
+        It 'clamps Up at the first item instead of wrapping' {
+            # Without clamping, cursor -1 would toggle the last item.
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::UpArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            Show-ExcludeMenu -Items @('a', 'b', 'c') | Should -Be 'a'
+        }
+
+        It 'clamps Down at the last item instead of wrapping' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::DownArrow })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            Show-ExcludeMenu -Items @('a', 'b', 'c') | Should -Be 'c'
+        }
+
+        It 'throws on Escape so a cancel cannot fall through to a full setup' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Escape })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            { Show-ExcludeMenu -Items @('a', 'b') } | Should -Throw '*cancelled*'
+        }
+
+        It 'ignores keys it does not handle' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Q })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            Show-ExcludeMenu -Items @('a', 'b') | Should -Be 'a'
+        }
+
+        It 'returns nothing when Enter confirms without toggles' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            Show-ExcludeMenu -Items @('a', 'b') | Should -BeNullOrEmpty
+        }
+    }
+
+    Describe 'Resolve-Exclusion' {
+        It 'passes requested names through and filters blanks' {
+            $result = Resolve-Exclusion -KnownNames @('git', 'vlc') -Requested @('git', '', '  ')
+            $result.Cancelled | Should -BeFalse
+            $result.Excluded | Should -Be 'git'
+        }
+
+        It 'throws on unknown names' {
+            { Resolve-Exclusion -KnownNames @('git') -Requested @('bogus') } |
+                Should -Throw '*Unknown app(s)*'
+        }
+
+        It 'merges the menu selection with requested names' {
+            Mock Show-ExcludeMenu { @('vlc') }
+            $result = Resolve-Exclusion -KnownNames @('git', 'vlc') -Requested @('git') -Menu
+            $result.Cancelled | Should -BeFalse
+            $result.Excluded.Count | Should -Be 2
+            $result.Excluded[0] | Should -Be 'git'
+            $result.Excluded[1] | Should -Be 'vlc'
+        }
+
+        It 'reports a menu cancel instead of throwing' {
+            Mock Show-ExcludeMenu { throw 'Exclusion menu cancelled.' }
+            $result = Resolve-Exclusion -KnownNames @('git') -Menu
+            $result.Cancelled | Should -BeTrue
+            $result.Excluded.Count | Should -Be 0
+        }
+
+        It 're-throws unexpected menu errors' {
+            Mock Show-ExcludeMenu { throw 'boom' }
+            { Resolve-Exclusion -KnownNames @('git') -Menu } | Should -Throw 'boom'
+        }
+    }
+
     Describe 'Invoke-SetupDownload' {
         It 'retries a failed download and succeeds on a later attempt' {
             $global:WindowsSetupLogPath = Join-Path $TestDrive 'download.log'

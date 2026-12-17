@@ -14,6 +14,13 @@ Add `-DownloadOnly` to fetch every installer into `setup/` without running any i
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly
 ```
 
+Skip apps with `-Exclude` — pass step file names (without extension, e.g. `git`, `vs_buildtools`), comma- or space-separated — or `-ExcludeMenu` for an interactive multi-select list (↑/↓ move, Space toggles, Enter confirms, Esc aborts the run). Excluded steps are skipped entirely, so nothing is installed or downloaded:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -Exclude git,vscode
+powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -ExcludeMenu
+```
+
 Steps are re-runnable and skip what is already installed. Downloaded installers land in `setup/` (gitignored), and every run writes a timestamped log to `setup/logs/` (also gitignored).
 
 ## Steps

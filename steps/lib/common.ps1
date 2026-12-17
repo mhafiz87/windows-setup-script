@@ -79,6 +79,104 @@ function Read-Choice {
     }
 }
 
+function Read-ConsoleKey {
+    # Thin wrapper over [Console]::ReadKey so tests can mock key input. The
+    # intercepting overload reports arrows as Key=UpArrow/DownArrow instead of
+    # mangling their escape sequences into KeyChar.
+    [Console]::ReadKey($true)
+}
+
+function Write-ExcludeMenu {
+    param(
+        [Parameter(Mandatory)][string[]]$Items,
+        [Parameter(Mandatory)][bool[]]$Selected,
+        [Parameter(Mandatory)][int]$Cursor,
+        [int]$Top = -1   # line the items start on; -1 draws the header first
+    )
+
+    # Rendering only - Show-ExcludeMenu owns the selection state. The first
+    # draw prints the header and returns the line the items start on; later
+    # draws move the cursor back there. All physical console calls live here
+    # so tests can mock them: [Console]::CursorTop throws on redirected
+    # stdout (CI pipes output).
+    if ($Top -lt 0) {
+        Write-Host 'Exclude menu: Up/Down move, Space toggles, Enter confirms, Esc cancels'
+        $Top = [Console]::CursorTop
+    } else {
+        [Console]::SetCursorPosition(0, $Top)
+    }
+    for ($i = 0; $i -lt $Items.Count; $i++) {
+        $mark = if ($i -eq $Cursor) { '>' } else { ' ' }
+        $check = if ($Selected[$i]) { '[x]' } else { '[ ]' }
+        Write-Host ('  {0} {1} {2}' -f $mark, $check, $Items[$i])
+    }
+    return $Top
+}
+
+function Show-ExcludeMenu {
+    param(
+        [Parameter(Mandatory)][string[]]$Items
+    )
+
+    # Interactive multi-select for -ExcludeMenu: returns the items toggled on
+    # with Space, in list order. Esc aborts the run - the user opened the menu
+    # to pick exclusions, so a cancel must not fall through to a full setup.
+    if ($Items.Count -eq 0) { return @() }
+
+    $selected = New-Object 'bool[]' $Items.Count
+    $cursor = 0
+    $top = Write-ExcludeMenu -Items $Items -Selected $selected -Cursor $cursor
+
+    while ($true) {
+        $key = Read-ConsoleKey
+        if ($key.Key -eq 'Escape') { throw 'Exclusion menu cancelled.' }
+        if ($key.Key -eq 'Enter') { break }
+        switch ($key.Key) {
+            'UpArrow'   { if ($cursor -gt 0) { $cursor-- } }
+            'DownArrow' { if ($cursor -lt $Items.Count - 1) { $cursor++ } }
+            # The enum member is Spacebar, not Space - 'Space' resolves to $null.
+            'Spacebar'  { $selected[$cursor] = -not $selected[$cursor] }
+        }
+        $top = Write-ExcludeMenu -Items $Items -Selected $selected -Cursor $cursor -Top $top
+    }
+
+    $picked = @()
+    for ($i = 0; $i -lt $Items.Count; $i++) {
+        if ($selected[$i]) { $picked += $Items[$i] }
+    }
+    Write-Host ''
+    return $picked
+}
+
+function Resolve-Exclusion {
+    param(
+        [Parameter(Mandatory)][string[]]$KnownNames,
+        [string[]]$Requested,
+        [switch]$Menu
+    )
+
+    # Turns -Exclude values and/or an -ExcludeMenu selection into the final
+    # exclusion list. Unknown names are a hard stop: a typo'd exclude that
+    # silently installs the app is worse. A menu cancel comes back as
+    # Cancelled (not an exception) so the caller can log and exit gracefully -
+    # a $null sentinel would be ambiguous because the pipeline flattens an
+    # empty @() to nothing.
+    $excluded = @($Requested | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $unknown = @($excluded | Where-Object { $_ -notin $KnownNames })
+    if ($unknown.Count -gt 0) {
+        throw "Unknown app(s) for -Exclude: $($unknown -join ', '). Valid names: $($KnownNames -join ', ')"
+    }
+    if ($Menu) {
+        try {
+            $excluded += @(Show-ExcludeMenu -Items $KnownNames)
+        } catch {
+            if ($_.Exception.Message -notlike '*cancelled*') { throw }
+            return [pscustomobject]@{ Excluded = @(); Cancelled = $true }
+        }
+    }
+    return [pscustomobject]@{ Excluded = $excluded; Cancelled = $false }
+}
+
 function Test-IsAdmin {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole(
