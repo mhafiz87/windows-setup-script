@@ -52,6 +52,8 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 21 | `steps/opencode.ps1` | OpenCode CLI, latest npm release (`@opencode/cli`) installed via npm under the fnm Node (the documented Windows route; the postinstall picks the platform binary); version-compared against the npm registry; non-fnm copy flagged in log | Per-user (fnm-managed) | None |
 | 22 | `steps/llama-swap.ps1` | llama-swap, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); integer version tags (`v283`) handled with a digit-only version pattern | Per-user (`~\.local\bin`) | None |
 | 23 | `steps/powershell-modules.ps1` | PowerShell 7 modules (Terminal-Icons, 7Zip4Powershell, PSFzf, PSTree), latest from PSGallery; re-invoked under pwsh 7 when setup runs on 5.1; PSReadLine left to the copy bundled with pwsh | Per-user (`~\Documents\PowerShell\Modules`) | None |
+| 24 | `steps/chrome.ps1` | Chrome, latest stable (machine-wide enterprise MSI; version from the winget manifest, fixed per-arch MSI URL; Google Update keeps the browser current between runs) | Machine-wide (`Program Files\Google\Chrome`) | UAC |
+| 25 | `steps/brave.ps1` | Brave, latest stable (machine-wide standalone exe from GitHub releases via the winget manifest, `/silent /install`; a per-user copy is flagged and left untouched) | Machine-wide (`Program Files\BraveSoftware`) | UAC |
 
 ## Tests
 

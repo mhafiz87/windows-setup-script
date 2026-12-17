@@ -46,6 +46,8 @@ $steps = @(
     'steps\opencode.ps1'
     'steps\llama-swap.ps1'
     'steps\powershell-modules.ps1'
+    'steps\chrome.ps1'
+    'steps\brave.ps1'
 )
 
 Initialize-SetupLog
