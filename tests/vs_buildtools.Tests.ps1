@@ -1,6 +1,6 @@
-# Pester tests for steps/vs_buildtools.ps1 (skip, install, download-only and
-# reboot paths; no real installs, no UAC prompts, never touches the host's
-# Visual Studio install).
+# Pester tests for steps/vs_buildtools.ps1 (skip, layout download, offline
+# install, download-only and reboot paths; no real installs, no UAC prompts,
+# never touches the host's Visual Studio install).
 
 Describe 'steps/vs_buildtools.ps1' {
     BeforeAll {
@@ -11,15 +11,28 @@ Describe 'steps/vs_buildtools.ps1' {
 
     BeforeEach {
         $global:vsStepLog = Join-Path $TestDrive 'vs-step.log'
-        if (Test-Path $global:vsStepLog) { Remove-Item $global:vsStepLog -Force }
+        Remove-Item $global:vsStepLog -Force -ErrorAction SilentlyContinue
         $global:WindowsSetupLogPath = $global:vsStepLog
         $global:vsInstalledPath = $null
         $global:vsExitCode = 0
+        $global:vsLayoutExitCode = 0
+        $global:vsLayoutExists = $false
 
         Mock Get-VsWorkloadInstallPath { $global:vsInstalledPath }
         Mock Invoke-SetupDownload { }
         Mock Test-IsAdmin { $false }
-        Mock Start-Process { [pscustomobject]@{ ExitCode = $global:vsExitCode } }
+        # The step's only Test-Path call is the layout-exists check.
+        Mock Test-Path { $global:vsLayoutExists }
+        # The layout-creation call comes first, the offline install second.
+        Mock Start-Process {
+            if ($ArgumentList -contains '--layout') {
+                # A successful layout creation leaves the layout installer behind.
+                if ($global:vsLayoutExitCode -eq 0) { $global:vsLayoutExists = $true }
+                [pscustomobject]@{ ExitCode = $global:vsLayoutExitCode }
+            } else {
+                [pscustomobject]@{ ExitCode = $global:vsExitCode }
+            }
+        }
     }
 
     It 'skips when vswhere reports the workload' {
@@ -39,7 +52,7 @@ Describe 'steps/vs_buildtools.ps1' {
         Should -Invoke Start-Process -Exactly -Times 0
     }
 
-    It 'downloads the bootstrapper and installs the VCTools workload' {
+    It 'downloads the components into a layout, then installs offline from it' {
         & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
 
         $log = [System.IO.File]::ReadAllText($global:vsStepLog)
@@ -47,7 +60,19 @@ Describe 'steps/vs_buildtools.ps1' {
         Should -Invoke Invoke-SetupDownload -Exactly -Times 1 -ParameterFilter {
             $Url -eq 'https://aka.ms/vs/stable/vs_buildtools.exe'
         }
+        # Layout creation runs the downloaded bootstrapper with --layout.
         Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $FilePath -notlike '*vs_buildtools_components*' -and
+            $ArgumentList -contains '--layout' -and
+            $ArgumentList -contains '--lang' -and
+            $ArgumentList -contains '--add' -and
+            $ArgumentList -contains 'Microsoft.VisualStudio.Workload.VCTools' -and
+            $Verb -eq 'RunAs'
+        }
+        # The install runs the layout's own bootstrapper copy with --noweb.
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $FilePath -like '*vs_buildtools_components*' -and
+            $ArgumentList -contains '--noweb' -and
             $ArgumentList -contains '--quiet' -and
             $ArgumentList -contains '--norestart' -and
             $ArgumentList -contains '--add' -and
@@ -56,17 +81,50 @@ Describe 'steps/vs_buildtools.ps1' {
         }
     }
 
+    It 'reuses an existing layout instead of downloading again' {
+        $global:vsLayoutExists = $true
+
+        & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
+
+        $log = [System.IO.File]::ReadAllText($global:vsStepLog)
+        $log | Should -Match 'reusing'
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $ArgumentList -contains '--noweb'
+        }
+        Should -Invoke Start-Process -Exactly -Times 0 -ParameterFilter {
+            $ArgumentList -contains '--layout'
+        }
+    }
+
+    It 'throws when the layout download fails' {
+        $global:vsLayoutExitCode = 5003
+
+        { & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1') } |
+            Should -Throw -ExpectedMessage '*exit code 5003*'
+
+        Should -Invoke Start-Process -Exactly -Times 0 -ParameterFilter {
+            $ArgumentList -contains '--noweb'
+        }
+    }
+
     It 'does not request elevation when already admin' {
         Mock Test-IsAdmin { $true }
 
         & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
 
-        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter { -not $Verb }
+        # Both the layout download and the install run without a UAC prompt.
+        Should -Invoke Start-Process -Exactly -Times 2 -ParameterFilter { -not $Verb }
     }
 
-    It 'stops after the download in download-only mode' {
+    It 'stops after the component download in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
-        Mock Start-Process { throw 'installer must not run in download-only mode' }
+        Mock Start-Process {
+            if ($ArgumentList -contains '--layout') {
+                $global:vsLayoutExists = $true  # layout creation succeeds
+                [pscustomobject]@{ ExitCode = 0 }
+            }
+            else { throw 'installer must not run in download-only mode' }
+        }
         try {
             & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
         } finally {
@@ -76,7 +134,12 @@ Describe 'steps/vs_buildtools.ps1' {
         $log = [System.IO.File]::ReadAllText($global:vsStepLog)
         $log | Should -Match 'download-only'
         Should -Invoke Invoke-SetupDownload -Exactly -Times 1
-        Should -Invoke Start-Process -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $ArgumentList -contains '--layout'
+        }
+        Should -Invoke Start-Process -Exactly -Times 0 -ParameterFilter {
+            $ArgumentList -contains '--noweb'
+        }
     }
 
     It 'warns but continues when the installer asks for a restart' {
