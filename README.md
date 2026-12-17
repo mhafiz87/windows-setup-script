@@ -14,7 +14,7 @@ Add `-DownloadOnly` to fetch every installer into `setup/` without running any i
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly
 ```
 
-Skip apps with `-Exclude` — pass step file names (without extension, e.g. `git`, `vs_buildtools`), comma- or space-separated — or `-ExcludeMenu` for an interactive multi-select list (↑/↓ move, Space toggles, Enter confirms, Esc aborts the run). Excluded steps are skipped entirely, so nothing is installed or downloaded:
+Skip apps with `-Exclude` — pass step file names (without extension, e.g. `git`, `vs_buildtools`), comma- or space-separated — or `-ExcludeMenu` for an interactive multi-select list (↑/↓ move, Space toggles, `A` toggles all, Enter confirms, Esc aborts the run). To install only a few apps, press `A` in the menu to exclude everything, then Space-toggle the keepers back on. Excluded steps are skipped entirely, so nothing is installed or downloaded:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -Exclude git,vscode

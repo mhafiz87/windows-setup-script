@@ -100,7 +100,7 @@ function Write-ExcludeMenu {
     # so tests can mock them: [Console]::CursorTop throws on redirected
     # stdout (CI pipes output).
     if ($Top -lt 0) {
-        Write-Host 'Exclude menu: Up/Down move, Space toggles, Enter confirms, Esc cancels'
+        Write-Host 'Exclude menu: Up/Down move, Space toggles, A toggles all, Enter confirms, Esc cancels'
         $Top = [Console]::CursorTop
     } else {
         [Console]::SetCursorPosition(0, $Top)
@@ -136,6 +136,11 @@ function Show-ExcludeMenu {
             'DownArrow' { if ($cursor -lt $Items.Count - 1) { $cursor++ } }
             # The enum member is Spacebar, not Space - 'Space' resolves to $null.
             'Spacebar'  { $selected[$cursor] = -not $selected[$cursor] }
+            # Toggle-all: select everything unless every item is already on.
+            'A'         {
+                $target = $selected -contains $false
+                for ($i = 0; $i -lt $Items.Count; $i++) { $selected[$i] = $target }
+            }
         }
         $top = Write-ExcludeMenu -Items $Items -Selected $selected -Cursor $cursor -Top $top
     }

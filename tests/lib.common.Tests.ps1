@@ -166,6 +166,42 @@ Describe 'steps/lib/common.ps1' {
 
             Show-ExcludeMenu -Items @('a', 'b') | Should -BeNullOrEmpty
         }
+
+        It 'selects everything when A is pressed with nothing selected' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::A })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            $result = Show-ExcludeMenu -Items @('a', 'b', 'c')
+            $result.Count | Should -Be 3
+            $result[0] | Should -Be 'a'
+            $result[2] | Should -Be 'c'
+        }
+
+        It 'selects everything when A is pressed with some selected' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Spacebar })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::A })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            $result = Show-ExcludeMenu -Items @('a', 'b', 'c')
+            $result.Count | Should -Be 3
+        }
+
+        It 'unselects everything when A is pressed with all selected' {
+            $queue = [System.Collections.Queue]::new()
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::A })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::A })
+            $queue.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter })
+            Mock Read-ConsoleKey { $queue.Dequeue() }
+            Mock Write-ExcludeMenu { 0 }
+
+            Show-ExcludeMenu -Items @('a', 'b', 'c') | Should -BeNullOrEmpty
+        }
     }
 
     Describe 'Resolve-Exclusion' {
