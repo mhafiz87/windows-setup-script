@@ -49,6 +49,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 18 | `steps/ripgrep.ps1` | ripgrep, latest release; `rg.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
 | 19 | `steps/vs_buildtools.ps1` | Visual Studio Build Tools, stable bootstrapper, MSVC x64/x86 workload only (`Microsoft.VisualStudio.Workload.VCTools`); components download into a `setup\vs_buildtools_components` layout first, then install offline from it (`--noweb`) — `-DownloadOnly` stops after the download; `vswhere` skips an existing install; pending reboot warned, not fatal | Machine-wide (`Program Files (x86)`) | UAC |
 | 20 | `steps/obsidian.ps1` | Obsidian, latest NSIS `Obsidian-<ver>.exe` from `obsidianmd/obsidian-releases` (no arm64 asset — ARM64 runs the x64 build under emulation); installed version from the uninstall entry with the exe version resource as fallback | Per-user (`%LOCALAPPDATA%`) | None |
+| 21 | `steps/opencode.ps1` | OpenCode CLI, latest npm release (`@opencode/cli`) installed via npm under the fnm Node (the documented Windows route; the postinstall picks the platform binary); version-compared against the npm registry; non-fnm copy flagged in log | Per-user (fnm-managed) | None |
 
 ## Tests
 
