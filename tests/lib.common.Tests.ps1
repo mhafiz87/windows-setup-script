@@ -694,6 +694,27 @@ Describe 'steps/lib/common.ps1' {
             $log | Should -Match 'up to date'
             Should -Invoke Invoke-SetupDownload -Exactly -Times 0
         }
+
+        It 'fetches the latest installer for an up-to-date tool in download-only force mode' {
+            $global:releaseInstalledVersion = [version]'1.2.3'  # already the latest
+            $global:WindowsSetupDownloadOnly = $true
+            $global:WindowsSetupForceDownload = $true
+            Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
+            Mock Copy-Item { throw 'copy must not happen in download-only mode' }
+            try {
+                Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                    -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+            } finally {
+                $global:WindowsSetupDownloadOnly = $false
+                $global:WindowsSetupForceDownload = $false
+            }
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'download-only'
+            $log | Should -Not -Match 'upgrading'  # same version: not an upgrade
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+            Should -Invoke Add-BinDirToUserPath -Exactly -Times 0
+        }
     }
 
     Describe 'Install-SetupPsModule' {

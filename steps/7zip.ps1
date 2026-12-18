@@ -45,10 +45,10 @@ if ($releaseInfo) {
     $latestVersion = [version]$releaseInfo.TagName
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
-    if ($installed -and $installed -ge $latestVersion) {
+    if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
         Write-Log -Message "7-Zip $installed is up to date (latest: $latestVersion) - nothing to do."
     } else {
-        if ($installed) {
+        if ($installed -and $installed -lt $latestVersion) {
             Write-Log -Message "7-Zip $installed is older than $latestVersion - upgrading."
         }
         Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath (Join-Path $setupDir $releaseInfo.AssetName)

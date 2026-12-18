@@ -56,11 +56,11 @@ if (-not $releaseInfo) {
 $latestVersion = ConvertTo-GitVersion $releaseInfo.TagName
 Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
-if ($installed -and $installed -ge $latestVersion) {
+if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
     Write-Log -Message "git $installed is up to date (latest: $latestVersion) - nothing to do."
     return
 }
-if ($installed) {
+if ($installed -and $installed -lt $latestVersion) {
     Write-Log -Message "git $installed is older than $latestVersion - upgrading."
 }
 

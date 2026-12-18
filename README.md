@@ -8,11 +8,14 @@ Setup scripts for Windows 11: configure a fresh Windows machine reproducibly (pa
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-Add `-DownloadOnly` to fetch every installer into `setup/` without running any install — useful for pre-staging or verifying downloads before committing:
+Add `-DownloadOnly` to fetch installers into `setup/` without running any install — useful for pre-staging or verifying downloads before committing. It fetches only apps that are missing or outdated; cached installers are reused (the cache is keyed by version). Add `-Force` to also fetch the latest installer for every up-to-date app — e.g. to build a complete offline bundle. `-Force` requires `-DownloadOnly`:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly
+powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly -Force
 ```
+
+Steps that install through a package manager (nodejs, opencode, powershell-modules) stage no installer files — they download at install time only — so `-Force` has nothing to do for them.
 
 Skip apps with `-Exclude` — pass step file names (without extension, e.g. `git`, `vs_buildtools`), comma- or space-separated — or `-ExcludeMenu` for an interactive multi-select list (↑/↓ move, Space toggles, `A` toggles all, Enter confirms, Esc aborts the run). To install only a few apps, press `A` in the menu to exclude everything, then Space-toggle the keepers back on. Excluded steps are skipped entirely, so nothing is installed or downloaded:
 

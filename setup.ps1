@@ -2,11 +2,14 @@
 # Orchestrator for the Windows 11 setup. Runs each step in order, stops on first failure.
 # Usage: powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 # Fetch installers without installing them: ... -File .\setup.ps1 -DownloadOnly
+# Also fetch installers for up-to-date apps (requires -DownloadOnly):
+#   ... -File .\setup.ps1 -DownloadOnly -Force
 # Skip apps (no install, no download): ... -File .\setup.ps1 -Exclude git,vscode
 # Pick the exclusions interactively: ... -File .\setup.ps1 -ExcludeMenu
 
 param(
     [switch]$DownloadOnly,
+    [switch]$Force,       # with -DownloadOnly: fetch latest installers even for up-to-date apps
     [string[]]$Exclude,   # step names to skip, e.g. 'git', 'vs_buildtools'
     [switch]$ExcludeMenu  # interactive multi-select of steps to skip
 )
@@ -18,6 +21,10 @@ $ErrorActionPreference = 'Stop'
 if ($DownloadOnly) {
     # Steps read this global to download their installer and then stop.
     $global:WindowsSetupDownloadOnly = $true
+}
+if ($Force) {
+    # Steps read this global to fetch an up-to-date app's latest installer too.
+    $global:WindowsSetupForceDownload = $true
 }
 
 # Steps run top to bottom; append new steps at the end.
@@ -52,6 +59,13 @@ $steps = @(
 
 Initialize-SetupLog
 
+# -Force only stages installers; without -DownloadOnly a normal run has
+# nothing for it to fetch. Mirrors the exclusion-cancel stop: WARN + exit 1.
+if ($Force -and -not $DownloadOnly) {
+    Write-Log -Level WARN -Message '-Force requires -DownloadOnly: it stages installers, it never installs.'
+    exit 1
+}
+
 # --- Exclusions: -Exclude values and/or an -ExcludeMenu selection ---
 # App name = step file name without extension (steps\7zip.ps1 -> 7zip).
 $appNames = @($steps | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
@@ -67,6 +81,9 @@ if ($excluded.Count -gt 0) {
 
 if ($DownloadOnly) {
     Write-Log -Message 'Download-only mode: fetching installers without installing.'
+    if ($Force) {
+        Write-Log -Message 'Force mode: up-to-date apps will have their latest installer fetched too.'
+    }
 }
 
 foreach ($step in $steps) {

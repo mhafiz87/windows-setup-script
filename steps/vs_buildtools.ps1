@@ -22,7 +22,7 @@ $workloadId = 'Microsoft.VisualStudio.Workload.VCTools'
 
 # --- Current state: vswhere reports the workload when it is installed ---
 $installedPath = Get-VsWorkloadInstallPath -WorkloadId $workloadId
-if ($installedPath) {
+if ($installedPath -and -not $global:WindowsSetupForceDownload) {
     Write-Log -Message "Visual Studio Build Tools ($workloadId) already installed at $installedPath - nothing to do."
     return
 }

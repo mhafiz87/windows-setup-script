@@ -93,4 +93,47 @@ Describe 'steps/7zip.ps1' {
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
         Should -Invoke Start-Process -Exactly -Times 0
     }
+
+    It 'fetches the latest installer for an up-to-date app in download-only force mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:WindowsSetupForceDownload = $true
+        # zipFirstVersion stays at the latest release: the installed app is up
+        # to date, yet -Force must still stage its installer.
+        Mock Invoke-RestMethod { Get-Fake7zipRelease }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\7zip.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+            $global:WindowsSetupForceDownload = $false
+        }
+        $log = Get-Content $global:zipStepLog -Raw
+        $log | Should -Match 'download-only'
+        $log | Should -Not -Match 'upgrading'  # same version: not an upgrade
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
+
+    It 'reuses a cached installer in force mode instead of downloading again' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:WindowsSetupForceDownload = $true
+        Mock Invoke-RestMethod { Get-Fake7zipRelease }
+        # The step's only Test-Path call is Invoke-SetupDownload's cache check.
+        Mock Test-Path { $true }  # the versioned cache entry already exists
+        Mock Invoke-WebRequest { throw 'a cached installer must not be re-downloaded' }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\7zip.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+            $global:WindowsSetupForceDownload = $false
+        }
+        $log = Get-Content $global:zipStepLog -Raw
+        $log | Should -Match 'Using cached installer'
+        $log | Should -Match 'download-only'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

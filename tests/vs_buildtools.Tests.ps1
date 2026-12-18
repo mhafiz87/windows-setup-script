@@ -142,6 +142,36 @@ Describe 'steps/vs_buildtools.ps1' {
         }
     }
 
+    It 'downloads components in download-only force mode when the workload is present' {
+        $global:vsInstalledPath = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools'
+        $global:WindowsSetupDownloadOnly = $true
+        $global:WindowsSetupForceDownload = $true
+        Mock Start-Process {
+            if ($ArgumentList -contains '--layout') {
+                $global:vsLayoutExists = $true  # layout creation succeeds
+                [pscustomobject]@{ ExitCode = 0 }
+            }
+            else { throw 'installer must not run in download-only mode' }
+        }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+            $global:WindowsSetupForceDownload = $false
+        }
+
+        $log = [System.IO.File]::ReadAllText($global:vsStepLog)
+        $log | Should -Match 'download-only'
+        $log | Should -Not -Match 'nothing to do'  # -Force overrides the skip
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $ArgumentList -contains '--layout'
+        }
+        Should -Invoke Start-Process -Exactly -Times 0 -ParameterFilter {
+            $ArgumentList -contains '--noweb'
+        }
+    }
+
     It 'warns but continues when the installer asks for a restart' {
         $global:vsExitCode = 3010
 

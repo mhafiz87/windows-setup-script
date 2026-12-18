@@ -86,10 +86,10 @@ if (-not $releaseInfo -and -not $installed) {
 }
 
 if ($releaseInfo) {
-    if ($installed -and $installed -ge $releaseInfo.Version) {
+    if ($installed -and $installed -ge $releaseInfo.Version -and -not $global:WindowsSetupForceDownload) {
         Write-Log -Message "Brave $installed is up to date (latest: $($releaseInfo.Version)) - nothing to do."
     } else {
-        if ($installed) {
+        if ($installed -and $installed -lt $releaseInfo.Version) {
             Write-Log -Message "Brave $installed is older than $($releaseInfo.Version) - upgrading."
         }
         $installerPath = Join-Path $setupDir $releaseInfo.AssetName

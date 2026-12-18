@@ -58,10 +58,10 @@ if (-not $latestVersion -and -not $installed) {
 
 # --- Install or upgrade VS Code ---
 if ($latestVersion) {
-    if ($installed -and $installed -ge $latestVersion) {
+    if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
         Write-Log -Message "VS Code $installed is up to date (latest: $latestVersion) - nothing to do."
     } else {
-        if ($installed) {
+        if ($installed -and $installed -lt $latestVersion) {
             Write-Log -Message "VS Code $installed is older than $latestVersion - upgrading."
         }
 

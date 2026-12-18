@@ -506,10 +506,10 @@ function Install-SetupReleaseExe {
         throw "Cannot proceed: $CommandName is not installed and no release was resolved."
     }
 
-    if ($latestVersion -and $installed -and $installed -ge $latestVersion) {
+    if ($latestVersion -and $installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
         Write-Log -Message "$CommandName $installed is up to date (latest: $latestVersion) - nothing to do."
     } elseif ($releaseInfo) {
-        if ($installed) {
+        if ($installed -and $installed -lt $latestVersion) {
             Write-Log -Message "$CommandName $installed is older than $latestVersion - upgrading."
         }
 

@@ -103,4 +103,25 @@ Describe 'steps/git.ps1' {
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
         Should -Invoke Start-Process -Exactly -Times 0
     }
+
+    It 'fetches the latest installer for an up-to-date git in download-only force mode' {
+        $global:WindowsSetupDownloadOnly = $true
+        $global:WindowsSetupForceDownload = $true
+        $global:gitInstalledVersion = '2.56.1.windows.2'  # already the latest
+        Mock Invoke-RestMethod { Get-FakeGitReleaseResponse }
+        Mock Invoke-WebRequest { }  # the download still happens
+        Mock Move-Item { }
+        Mock Start-Process { throw 'install must not happen in download-only mode' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\git.ps1')
+        } finally {
+            $global:WindowsSetupDownloadOnly = $false
+            $global:WindowsSetupForceDownload = $false
+        }
+        $log = Get-Content $global:gitStepLog -Raw
+        $log | Should -Match 'download-only'
+        $log | Should -Not -Match 'upgrading'  # same version: not an upgrade
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }
