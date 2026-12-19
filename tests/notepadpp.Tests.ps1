@@ -79,6 +79,8 @@ Describe 'steps/notepadpp.ps1' {
     It 'downloads the installer without installing in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:nppFirstVersion = '8.9.8.1'  # older than the latest release
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-RestMethod { Get-FakeNotepadppRelease }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }

@@ -79,6 +79,8 @@ Describe 'steps/7zip.ps1' {
     It 'downloads the installer without installing in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:zipFirstVersion = '26.04'  # older than the latest release
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-RestMethod { Get-Fake7zipRelease }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
@@ -97,6 +99,8 @@ Describe 'steps/7zip.ps1' {
     It 'fetches the latest installer for an up-to-date app in download-only force mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:WindowsSetupForceDownload = $true
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         # zipFirstVersion stays at the latest release: the installed app is up
         # to date, yet -Force must still stage its installer.
         Mock Invoke-RestMethod { Get-Fake7zipRelease }

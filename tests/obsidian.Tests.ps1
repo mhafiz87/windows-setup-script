@@ -60,6 +60,8 @@ Describe 'steps/obsidian.ps1' {
     It 'installs the Windows installer when Obsidian is absent' {
         $global:obsidianFirstVersion = $null
         $global:obsidianLaterVersion = '1.15.1'
+        # Hermetic: exe-version fallback and cache check both miss (Obsidian absent).
+        Mock Test-Path { $false }
         Mock Invoke-SetupRequest { Get-FakeObsidianRelease }
         Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
         Mock Move-Item { }
@@ -105,6 +107,8 @@ Describe 'steps/obsidian.ps1' {
     It 'downloads the installer without installing in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:obsidianFirstVersion = $null  # absent -> update needed
+        # Hermetic: exe-version fallback and cache check both miss (Obsidian absent).
+        Mock Test-Path { $false }
         Mock Invoke-SetupRequest { Get-FakeObsidianRelease }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }

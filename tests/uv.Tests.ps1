@@ -75,6 +75,8 @@ Describe 'steps/uv.ps1' {
 
     It 'upgrades uv and keeps the python delegation' {
         $global:uvInstalledVersion = '0.13.4'
+        # Hermetic: cache misses (download runs) but the Expand-Archive sources are found.
+        Mock Test-Path { param([Parameter(Position=0)]$Path) $Path -like '*uv-extract*' }
         Mock Invoke-RestMethod { Get-FakeUvReleaseResponse }
         Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
         Mock Move-Item { }
@@ -101,6 +103,8 @@ Describe 'steps/uv.ps1' {
     It 'downloads the archive without extracting in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:uvInstalledVersion = '0.13.4'  # older than the latest release
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-RestMethod { Get-FakeUvReleaseResponse }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }

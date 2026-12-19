@@ -90,6 +90,8 @@ Describe 'steps/git.ps1' {
 
     It 'downloads the installer without installing in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-RestMethod { Get-FakeGitReleaseResponse }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
@@ -108,6 +110,8 @@ Describe 'steps/git.ps1' {
         $global:WindowsSetupDownloadOnly = $true
         $global:WindowsSetupForceDownload = $true
         $global:gitInstalledVersion = '2.56.1.windows.2'  # already the latest
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-RestMethod { Get-FakeGitReleaseResponse }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }

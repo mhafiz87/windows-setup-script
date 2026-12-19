@@ -97,6 +97,8 @@ Describe 'steps/fnm.ps1' {
     It 'downloads the archive without extracting in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:fnmInstalledVersion = '1.30.0'  # older than the latest release
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }

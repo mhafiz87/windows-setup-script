@@ -81,6 +81,8 @@ Installers:
     It 'downloads the installer without installing in download-only mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:vlcFirstVersion = '3.0.23'  # older than the latest release
+        # Hermetic: force a cache miss so the download runs even with a populated setup\.
+        Mock Test-Path { $false }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
         Mock Start-Process { throw 'install must not happen in download-only mode' }
