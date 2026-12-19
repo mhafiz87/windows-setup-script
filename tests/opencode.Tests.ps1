@@ -70,8 +70,10 @@ Describe 'steps/opencode.ps1' {
         $global:fnmCalls | Should -Contain 'exec --using=default -- npm install -g @opencode/cli@2.5.1'
     }
 
-    It 'skips the npm install in download-only mode' {
+    It 'skips fnm entirely in download-only mode (fnm may not be installed)' {
         $global:WindowsSetupDownloadOnly = $true
+        # Kept hermetic even though the fixed step returns before the lookup:
+        # an unused mock is harmless, a real registry call in a test is not.
         Mock Invoke-SetupRequest { [pscustomobject]@{ version = '2.5.1' } }
         try {
             & (Join-Path $PSScriptRoot '..\steps\opencode.ps1')
@@ -80,7 +82,9 @@ Describe 'steps/opencode.ps1' {
         }
         $log = Get-Content $global:opencodeStepLog -Raw
         $log | Should -Match 'download-only'
-        $global:fnmCalls | Should -Not -Contain 'exec --using=default -- npm install -g @opencode/cli@2.5.1'
+        # The fnm step skips extracting in download-only mode, so fnm may not
+        # even be on PATH here: the step must not invoke fnm at all.
+        $global:fnmCalls | Should -HaveCount 0
     }
 
     It 'throws when nothing is installed and the registry lookup fails' {

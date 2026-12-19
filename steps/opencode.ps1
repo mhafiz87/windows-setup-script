@@ -11,6 +11,14 @@
 
 $ErrorActionPreference = 'Stop'
 
+if ($global:WindowsSetupDownloadOnly) {
+    # OpenCode installs via npm under fnm-managed Node.js; there is no installer
+    # to fetch, and the fnm step skips extracting in this mode, so fnm may not
+    # even be on PATH.
+    Write-Log -Message 'download-only: OpenCode installs via npm; nothing to fetch.'
+    return
+}
+
 if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) {
     throw 'fnm is not installed - run the fnm and nodejs steps first (setup.ps1 orders them before this one).'
 }
@@ -65,8 +73,6 @@ if (-not $latest -and -not $installed) {
 if ($latest) {
     if ($installed -and $installed -ge $latest) {
         Write-Log -Message "OpenCode $installed is up to date (latest: $latest) - nothing to do."
-    } elseif ($global:WindowsSetupDownloadOnly) {
-        Write-Log -Message 'download-only: OpenCode installs via npm; skipping install.'
     } else {
         if ($installed) {
             Write-Log -Message "OpenCode $installed is older than $latest - upgrading."
@@ -80,11 +86,6 @@ if ($latest) {
             throw "npm install failed with exit code $($install.ExitCode)"
         }
     }
-}
-
-if ($global:WindowsSetupDownloadOnly) {
-    # Nothing was installed; skip verification and the coexistence flag.
-    return
 }
 
 # --- Verify: opencode runs inside the fnm context ---
