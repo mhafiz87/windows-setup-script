@@ -18,14 +18,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ($DownloadOnly) {
-    # Steps read this global to download their installer and then stop.
-    $global:WindowsSetupDownloadOnly = $true
-}
-if ($Force) {
-    # Steps read this global to fetch an up-to-date app's latest installer too.
-    $global:WindowsSetupForceDownload = $true
-}
+# Steps read these globals to decide whether to download or install. Assign
+# them unconditionally: they live in the interactive session's global scope,
+# so a previous run's -DownloadOnly would otherwise leak into this one.
+$global:WindowsSetupDownloadOnly = [bool]$DownloadOnly
+$global:WindowsSetupForceDownload = [bool]$Force
 
 # Steps run top to bottom; append new steps at the end.
 $steps = @(
@@ -57,6 +54,10 @@ $steps = @(
     'steps\brave.ps1'
 )
 
+# Each orchestrated run gets its own log file, even when setup.ps1 is re-run
+# in the same interactive session (Initialize-SetupLog's guard exists so
+# standalone step runs append to one file).
+$global:WindowsSetupLogInitialized = $false
 Initialize-SetupLog
 
 # -Force only stages installers; without -DownloadOnly a normal run has
