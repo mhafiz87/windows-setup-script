@@ -136,4 +136,76 @@ Describe 'steps/chrome.ps1' {
         { & (Join-Path $PSScriptRoot '..\steps\chrome.ps1') } |
             Should -Throw -ExpectedMessage '*API down*'
     }
+
+    It 'records the resolved release into the staged index' {
+        $global:WindowsSetupStagedIndex = $null
+        Mock Invoke-WebRequest { throw 'nothing may download on the up-to-date path' }
+        Mock Start-Process { throw 'install must not happen on the up-to-date path' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\chrome.ps1')
+            $entry = Get-StagedEntry -Key 'chrome'
+            $entry.tag | Should -Be '159.0.8154.60'
+            $entry.assetName | Should -Be 'chrome-159.0.8154.60-x64.msi'
+            $entry.url | Should -Be 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'
+        } finally {
+            $global:WindowsSetupStagedIndex = $null
+        }
+    }
+
+    It 'offline mode installs from the staged release without the network' {
+        $global:WindowsSetupOffline = $true
+        $global:chromeFirstVersion = '159.0.8154.59'  # older than the staged release
+        $global:WindowsSetupStagedIndex = [ordered]@{
+            chrome = [pscustomobject]@{
+                key       = 'chrome'
+                tag       = '159.0.8154.60'
+                assetName = 'chrome-159.0.8154.60-x64.msi'
+                url       = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'
+            }
+        }
+        Mock Invoke-RestMethod { throw 'offline must not hit the network' }
+        Mock Invoke-WebRequest { throw 'offline must not download' }
+        $global:capturedMsiArgs = $null
+        Mock Start-Process {
+            param($FilePath, $ArgumentList, $Verb, $Wait, $PassThru)
+            $global:capturedMsiArgs = $ArgumentList
+            [pscustomobject]@{ ExitCode = 0 }
+        }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\chrome.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        $log = Get-Content $global:chromeStepLog -Raw
+        $log | Should -Match 'offline'
+        # The staged entry drives the download: fixed MSI endpoint, versioned
+        # destination file name.
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 1 -ParameterFilter {
+            $Url -eq 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -and
+            $DestinationPath -like '*chrome-159.0.8154.60-x64.msi'
+        }
+        $global:capturedMsiArgs | Should -Match 'chrome-159\.0\.8154\.60-x64\.msi'
+        Should -Invoke Invoke-RestMethod -Exactly -Times 0
+    }
+
+    It 'offline mode skips when no staged Chrome release is recorded' {
+        $global:WindowsSetupOffline = $true
+        $global:chromeFirstVersion = '159.0.8154.59'
+        $global:WindowsSetupStagedIndex = [ordered]@{}
+        Mock Invoke-RestMethod { throw 'offline must not hit the network' }
+        Mock Invoke-SetupDownload { throw 'offline must not download' }
+        Mock Start-Process { throw 'install must not happen when nothing is staged' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\chrome.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        $log = Get-Content $global:chromeStepLog -Raw
+        $log | Should -Match 'no staged Chrome release'
+        Should -Invoke Invoke-RestMethod -Exactly -Times 0
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

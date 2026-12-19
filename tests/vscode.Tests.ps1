@@ -98,4 +98,102 @@ Describe 'steps/vscode.ps1' {
         Should -Invoke Start-Process -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0
     }
+
+    It 'records the resolved release into the staged index' {
+        $global:WindowsSetupStagedIndex = $null
+        $global:vscodeMarkerExists = $true  # up to date: recording still happens at resolution
+        Mock Get-RedirectLocation {
+            return 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+        }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
+            return $false
+        }
+        Mock Get-Content { return $global:vscodeMarkerVersion }
+        Mock Invoke-WebRequest { throw 'nothing may download on the up-to-date path' }
+        Mock Start-Process { throw 'install must not happen on the up-to-date path' }
+        Mock Out-File { throw 'marker must not be rewritten on the up-to-date path' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vscode.ps1')
+            $entry = Get-StagedEntry -Key 'vscode'
+            $entry.tag | Should -Be '1.150.0'
+            $entry.assetName | Should -Be 'VSCodeUserSetup-x64-1.150.0.exe'
+            $entry.url | Should -Be 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+        } finally {
+            $global:WindowsSetupStagedIndex = $null
+        }
+    }
+
+    It 'offline mode installs from the staged release without the network' {
+        $global:WindowsSetupOffline = $true
+        $global:vscodeMarkerExists = $true
+        $global:vscodeMarkerVersion = '1.149.0'  # older than the staged release
+        $global:WindowsSetupStagedIndex = [ordered]@{
+            vscode = [pscustomobject]@{
+                key       = 'vscode'
+                tag       = '1.150.0'
+                assetName = 'VSCodeUserSetup-x64-1.150.0.exe'
+                url       = 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+            }
+        }
+        Mock Get-RedirectLocation { throw 'offline must not hit the network' }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
+            if ($Path -like '*VSCodeUserSetup-x64-1.150.0.exe') { return $true }  # staged installer present
+            return $false
+        }
+        Mock Get-Content { return $global:vscodeMarkerVersion }
+        Mock Invoke-WebRequest { throw 'offline must not download' }
+        Mock Move-Item { }
+        $global:capturedInstallerArgs = $null
+        Mock Start-Process {
+            param($FilePath, $ArgumentList, $Wait, $PassThru)
+            $global:capturedInstallerArgs = $ArgumentList
+            [pscustomobject]@{ ExitCode = 0 }
+        }
+        Mock Out-File { }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vscode.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        $log = [System.IO.File]::ReadAllText($global:vscodeStepLog)
+        $log | Should -Match 'offline'
+        $log | Should -Match 'Using cached installer'
+        $log | Should -Match 'Installed VS Code 1\.150\.0'
+        $global:capturedInstallerArgs | Should -Match '/VERYSILENT'
+        Should -Invoke Get-RedirectLocation -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+    }
+
+    It 'offline mode skips when no staged VS Code release is recorded' {
+        $global:WindowsSetupOffline = $true
+        $global:vscodeMarkerExists = $true
+        $global:vscodeMarkerVersion = '1.150.0'
+        $global:WindowsSetupStagedIndex = [ordered]@{}
+        Mock Get-RedirectLocation { throw 'offline must not hit the network' }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
+            return $false
+        }
+        Mock Get-Content { return $global:vscodeMarkerVersion }
+        Mock Invoke-WebRequest { throw 'offline must not download' }
+        Mock Start-Process { throw 'install must not happen when nothing is staged' }
+        Mock Out-File { throw 'marker must not be written when nothing is staged' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vscode.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        $log = [System.IO.File]::ReadAllText($global:vscodeStepLog)
+        $log | Should -Match 'no staged VS Code release'
+        Should -Invoke Get-RedirectLocation -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Out-File -Exactly -Times 0
+    }
 }

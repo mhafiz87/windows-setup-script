@@ -122,4 +122,19 @@ Describe 'steps/opencode.ps1' {
         $log = Get-Content $global:opencodeStepLog -Raw
         $log | Should -Match 'already resolves on PATH'
     }
+
+    It 'skips in offline mode (OpenCode comes from the network via npm)' {
+        $global:WindowsSetupOffline = $true
+        # Kept hermetic even though the fixed step returns before the lookup:
+        # an unused mock is harmless, a real registry call in a test is not.
+        Mock Invoke-SetupRequest { throw 'offline must not hit the registry' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\opencode.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+        }
+        $log = Get-Content $global:opencodeStepLog -Raw
+        $log | Should -Match 'WARN {2}offline'
+        $global:fnmCalls | Should -HaveCount 0
+    }
 }

@@ -15,6 +15,13 @@ if ($global:WindowsSetupDownloadOnly) {
     return
 }
 
+if ($global:WindowsSetupOffline) {
+    # Node.js is fetched by fnm from the network; there is nothing to stage for
+    # it, so warn and skip instead of failing the run.
+    Write-Log -Level WARN -Message 'offline: Node.js installs via fnm from the network - skipping.'
+    return
+}
+
 if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) {
     throw 'fnm is not installed - run the fnm step first (setup.ps1 orders it before this one).'
 }

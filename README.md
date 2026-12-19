@@ -17,6 +17,14 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly -Force
 
 Steps that install through a package manager (nodejs, opencode, powershell-modules) stage no installer files — they download at install time only — so `-Force` has nothing to do for them.
 
+Install from an air-gapped bundle with `-Offline`: stage everything on a networked machine (`-DownloadOnly -Force`), copy `setup/` — the installers plus the `staged.json` manifest — to the target machine, and run:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -Offline
+```
+
+Each step installs from its staged installer; a step whose files are missing warns and is skipped, and the run continues. The package-manager steps (nodejs, opencode, powershell-modules) always need the network and are skipped with a warning; `vs_buildtools` installs from the staged `setup/vs_buildtools_components` layout and skips without one. `-Offline` cannot be combined with `-DownloadOnly`.
+
 Skip apps with `-Exclude` — pass step file names (without extension, e.g. `git`, `vs_buildtools`), comma- or space-separated — or `-ExcludeMenu` for an interactive multi-select list (↑/↓ move, Space toggles, `A` toggles all, Enter confirms, Esc aborts the run). To install only a few apps, press `A` in the menu to exclude everything, then Space-toggle the keepers back on. Excluded steps are skipped entirely, so nothing is installed or downloaded:
 
 ```powershell

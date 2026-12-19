@@ -38,22 +38,36 @@ if (Test-Path $markerPath) {
 $verUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z.ver'
 $archiveUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z'
 
-Write-Log -Message 'Looking up the latest FFmpeg release on gyan.dev...'
 $latestVersion = $null
-try {
-    # Invoke-RestMethod returns a string on 7 and a decimal on 5.1; -match
-    # coerces invariantly.
-    $verText = Invoke-SetupRequest -Uri $verUrl -Description 'gyan.dev version lookup'
-    if ($verText -match '(\d+(\.\d+)+)') {
-        $latestVersion = [version]$Matches[1]
-        Write-Log -Message "Resolved release: ffmpeg-release-full $latestVersion"
-    } else {
-        Write-Log -Level WARN -Message "Unparseable version '$verText' at $verUrl - treating as no release."
+if ($global:WindowsSetupOffline) {
+    # Offline serves the release a staging run recorded; gyan.dev is never
+    # consulted. No entry means FFmpeg was never staged: warn and skip.
+    $staged = Get-StagedEntry -Key 'ffmpeg'
+    if (-not $staged) {
+        Write-Log -Level WARN -Message 'offline: no staged FFmpeg release recorded - skipping.'
+        return
     }
-} catch {
-    if (-not $installed) { throw }
-    # A working FFmpeg should not hard-fail on a transient lookup error.
-    Write-Log -Level WARN -Message "Version lookup failed, keeping installed FFmpeg $installed - skipping update: $($_.Exception.Message)"
+    Write-Log -Message "offline: using staged FFmpeg release ($($staged.tag))."
+    $latestVersion = [version]$staged.tag
+} else {
+    Write-Log -Message 'Looking up the latest FFmpeg release on gyan.dev...'
+    try {
+        # Invoke-RestMethod returns a string on 7 and a decimal on 5.1; -match
+        # coerces invariantly.
+        $verText = Invoke-SetupRequest -Uri $verUrl -Description 'gyan.dev version lookup'
+        if ($verText -match '(\d+(\.\d+)+)') {
+            $latestVersion = [version]$Matches[1]
+            Write-Log -Message "Resolved release: ffmpeg-release-full $latestVersion"
+            # Record so a later -Offline run can serve this release from setup\.
+            Register-StagedEntry -Key 'ffmpeg' -Tag "$latestVersion" -AssetName ('ffmpeg-release-full-{0}.7z' -f $latestVersion) -Url $archiveUrl
+        } else {
+            Write-Log -Level WARN -Message "Unparseable version '$verText' at $verUrl - treating as no release."
+        }
+    } catch {
+        if (-not $installed) { throw }
+        # A working FFmpeg should not hard-fail on a transient lookup error.
+        Write-Log -Level WARN -Message "Version lookup failed, keeping installed FFmpeg $installed - skipping update: $($_.Exception.Message)"
+    }
 }
 
 if (-not $latestVersion -and -not $installed) {

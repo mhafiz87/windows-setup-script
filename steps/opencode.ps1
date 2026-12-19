@@ -19,6 +19,13 @@ if ($global:WindowsSetupDownloadOnly) {
     return
 }
 
+if ($global:WindowsSetupOffline) {
+    # OpenCode is fetched by npm from the network; there is nothing to stage for
+    # it, so warn and skip instead of failing the run.
+    Write-Log -Level WARN -Message 'offline: OpenCode installs via npm from the network - skipping.'
+    return
+}
+
 if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) {
     throw 'fnm is not installed - run the fnm and nodejs steps first (setup.ps1 orders them before this one).'
 }

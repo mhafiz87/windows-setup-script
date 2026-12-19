@@ -176,4 +176,80 @@ Installers:
             $DestinationPath -like '*brave-159.1.101.63-arm64.exe'
         }
     }
+
+    It 'records the resolved release into the staged index' {
+        $global:WindowsSetupStagedIndex = $null
+        Mock Invoke-WebRequest { throw 'nothing may download on the up-to-date path' }
+        Mock Start-Process { throw 'install must not happen on the up-to-date path' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\brave.ps1')
+            $entry = Get-StagedEntry -Key 'brave'
+            $entry.tag | Should -Be '159.1.101.63'
+            $entry.assetName | Should -Be 'brave-159.1.101.63-x64.exe'
+            $entry.url | Should -Be 'https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveBrowserStandaloneSetup.exe'
+        } finally {
+            $global:WindowsSetupStagedIndex = $null
+        }
+    }
+
+    It 'offline mode installs from the staged release without the network' {
+        $global:WindowsSetupOffline = $true
+        $global:braveFirstVersion = '159.1.101.62'  # older than the staged release
+        $global:WindowsSetupStagedIndex = [ordered]@{
+            brave = [pscustomobject]@{
+                key       = 'brave'
+                tag       = '159.1.101.63'
+                assetName = 'brave-159.1.101.63-x64.exe'
+                url       = 'https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveBrowserStandaloneSetup.exe'
+            }
+        }
+        Mock Invoke-RestMethod { throw 'offline must not hit the network' }
+        Mock Invoke-WebRequest { throw 'offline must not download' }
+        $global:capturedInstall = $null
+        Mock Start-Process {
+            param($FilePath, $ArgumentList, $Verb, $Wait, $PassThru)
+            $global:capturedInstall = [pscustomobject]@{
+                FilePath     = $FilePath
+                ArgumentList = $ArgumentList
+                Verb         = $Verb
+            }
+            [pscustomobject]@{ ExitCode = 0 }
+        }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\brave.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        $log = Get-Content $global:braveStepLog -Raw
+        $log | Should -Match 'offline'
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 1 -ParameterFilter {
+            $Url -eq 'https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveBrowserStandaloneSetup.exe' -and
+            $DestinationPath -like '*brave-159.1.101.63-x64.exe'
+        }
+        $global:capturedInstall.ArgumentList | Should -Be '/silent /install'
+        # Not elevated: the installer runs through a UAC prompt.
+        $global:capturedInstall.Verb | Should -Be 'RunAs'
+        Should -Invoke Invoke-RestMethod -Exactly -Times 0
+    }
+
+    It 'offline mode skips when no staged Brave release is recorded' {
+        $global:WindowsSetupOffline = $true
+        $global:braveFirstVersion = '159.1.101.62'
+        $global:WindowsSetupStagedIndex = [ordered]@{}
+        Mock Invoke-RestMethod { throw 'offline must not hit the network' }
+        Mock Invoke-SetupDownload { throw 'offline must not download' }
+        Mock Start-Process { throw 'install must not happen when nothing is staged' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\brave.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        $log = Get-Content $global:braveStepLog -Raw
+        $log | Should -Match 'no staged Brave release'
+        Should -Invoke Invoke-RestMethod -Exactly -Times 0
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

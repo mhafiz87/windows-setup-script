@@ -4,12 +4,14 @@
 # components are downloaded first into a bootstrapper layout under
 # setup\vs_buildtools_components, then installed offline from there (--noweb);
 # -DownloadOnly stops after the download, so components can be fetched without
-# installing. The bootstrapper is a fixed aka.ms URL; vswhere reports whether
-# the workload is already present. Install-only - an existing install is left
-# untouched, not upgraded. No version marker: vswhere answers 'workload present'
-# rather than 'which version'. Idempotent: skips when the workload is already
-# installed and reuses an existing layout. Needs elevation (UAC). A pending
-# reboot is logged as a warning and does not stop later steps.
+# installing. -Offline installs from a layout a staging run already left in
+# setup\; without one, the step warns and skips. The bootstrapper is a fixed
+# aka.ms URL; vswhere reports whether the workload is already present. Install-only - an
+# existing install is left untouched, not upgraded. No version marker: vswhere
+# answers 'workload present' rather than 'which version'. Idempotent: skips
+# when the workload is already installed and reuses an existing layout. Needs
+# elevation (UAC). A pending reboot is logged as a warning and does not stop
+# later steps.
 
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
 
@@ -43,38 +45,49 @@ function Invoke-Bootstrapper {
 }
 
 # --- Desired state: the stable bootstrapper, the component layout, the workload ---
-$bootstrapper = Join-Path $setupDir 'vs_buildtools.exe'
-Invoke-SetupDownload -Url 'https://aka.ms/vs/stable/vs_buildtools.exe' -DestinationPath $bootstrapper
-
-# Download the workload's packages into a layout first, then install offline
-# from it. An existing layout is reused; delete the folder to re-download
-# (re-running --layout on an existing directory also fills in what is missing).
 $componentsDir = Join-Path $setupDir 'vs_buildtools_components'
 $layoutInstaller = Join-Path $componentsDir 'vs_buildtools.exe'
 
-if (Test-Path $layoutInstaller) {
-    Write-Log -Message "Component layout already present at $componentsDir - reusing."
-} else {
-    # --lang keeps the layout to one language; without it the bootstrapper can
-    # pull every locale (~0.5 GB each). en-US is always supported by VS - an OS
-    # culture like en-MY is not in VS's locale list and fails planning with 1603.
-    $layoutArgs = @(
-        '--quiet'
-        '--wait'
-        '--norestart'
-        '--layout', $componentsDir
-        '--lang', 'en-US'
-        '--add', $workloadId
-    )
-    Write-Log -Message "Downloading $workloadId components to $componentsDir (several GB and can take a while)..."
-    Write-Log -Message "vs_buildtools.exe layout arguments: $($layoutArgs -join ' ')"
-    $proc = Invoke-Bootstrapper -FilePath $bootstrapper -ArgumentList $layoutArgs
-    Write-Log -Message "Layout creation exit code: $($proc.ExitCode)"
-    if ($proc.ExitCode -ne 0) {
-        throw "Component layout creation failed (exit code $($proc.ExitCode)); see $env:TEMP\dd_*.log."
-    }
+if ($global:WindowsSetupOffline) {
+    # Offline installs only from what setup\ already holds. The component
+    # layout is the install source; the top-level bootstrapper is only needed
+    # to build the layout, so it is not fetched here.
     if (-not (Test-Path $layoutInstaller)) {
-        throw "Layout creation reported success but $layoutInstaller is missing."
+        Write-Log -Level WARN -Message "offline: no component layout at $componentsDir - stage one with -DownloadOnly -Force on a networked machine; skipping."
+        return
+    }
+    Write-Log -Message "offline: installing $workloadId from the staged component layout at $componentsDir."
+} else {
+    $bootstrapper = Join-Path $setupDir 'vs_buildtools.exe'
+    Invoke-SetupDownload -Url 'https://aka.ms/vs/stable/vs_buildtools.exe' -DestinationPath $bootstrapper
+
+    # Download the workload's packages into a layout first, then install offline
+    # from it. An existing layout is reused; delete the folder to re-download
+    # (re-running --layout on an existing directory also fills in what is missing).
+    if (Test-Path $layoutInstaller) {
+        Write-Log -Message "Component layout already present at $componentsDir - reusing."
+    } else {
+        # --lang keeps the layout to one language; without it the bootstrapper can
+        # pull every locale (~0.5 GB each). en-US is always supported by VS - an OS
+        # culture like en-MY is not in VS's locale list and fails planning with 1603.
+        $layoutArgs = @(
+            '--quiet'
+            '--wait'
+            '--norestart'
+            '--layout', $componentsDir
+            '--lang', 'en-US'
+            '--add', $workloadId
+        )
+        Write-Log -Message "Downloading $workloadId components to $componentsDir (several GB and can take a while)..."
+        Write-Log -Message "vs_buildtools.exe layout arguments: $($layoutArgs -join ' ')"
+        $proc = Invoke-Bootstrapper -FilePath $bootstrapper -ArgumentList $layoutArgs
+        Write-Log -Message "Layout creation exit code: $($proc.ExitCode)"
+        if ($proc.ExitCode -ne 0) {
+            throw "Component layout creation failed (exit code $($proc.ExitCode)); see $env:TEMP\dd_*.log."
+        }
+        if (-not (Test-Path $layoutInstaller)) {
+            throw "Layout creation reported success but $layoutInstaller is missing."
+        }
     }
 }
 

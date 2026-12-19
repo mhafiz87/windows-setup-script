@@ -80,4 +80,19 @@ Describe 'steps/nodejs.ps1' {
         # even be on PATH here: the step must not invoke fnm at all.
         $global:fnmCalls | Should -HaveCount 0
     }
+
+    It 'skips in offline mode (Node.js comes from the network via fnm)' {
+        $global:WindowsSetupOffline = $true
+        $global:fnmDefault = ''  # would normally install
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\nodejs.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+        }
+        $log = Get-Content $global:nodeStepLog -Raw
+        $log | Should -Match 'WARN {2}offline'
+        # Node.js is fetched by fnm from the network: there is nothing to stage
+        # for it, so the step must not invoke fnm at all.
+        $global:fnmCalls | Should -HaveCount 0
+    }
 }

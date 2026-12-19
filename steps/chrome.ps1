@@ -27,47 +27,64 @@ if ($installed) {
 # --- Desired state: newest version listed in the winget manifest ---
 # One folder per version, plus non-version folders (Beta, Canary, Dev) and the
 # separate Google.Chrome.EXE package under EXE\ - only version-named folders
-# parse and compete for the latest.
+# parse and compete for the latest. Offline serves the release a staging run
+# recorded; no entry means Chrome was never staged: warn and skip.
 $releaseInfo = $null
-try {
-    $manifestBase = 'manifests/g/Google/Chrome'
-    Write-Log -Message 'Looking up the latest Chrome release...'
-    $dirs = Invoke-SetupRequest -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Description 'winget manifest listing'
+if ($global:WindowsSetupOffline) {
+    $staged = Get-StagedEntry -Key 'chrome'
+    if (-not $staged) {
+        Write-Log -Level WARN -Message 'offline: no staged Chrome release recorded - skipping.'
+        return
+    }
+    Write-Log -Message "offline: using staged Chrome release ($($staged.tag))."
+    $releaseInfo = [pscustomobject]@{
+        Version     = [version]$staged.tag
+        AssetName   = $staged.assetName
+        DownloadUrl = $staged.url
+    }
+} else {
+    try {
+        $manifestBase = 'manifests/g/Google/Chrome'
+        Write-Log -Message 'Looking up the latest Chrome release...'
+        $dirs = Invoke-SetupRequest -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Description 'winget manifest listing'
 
-    $latestVersion = $null
-    foreach ($d in $dirs) {
-        if ($d.type -ne 'dir') { continue }
-        $dirVersion = [version]'0.0'
-        if ([version]::TryParse($d.name, [ref]$dirVersion)) {
-            if (-not $latestVersion -or $dirVersion -gt $latestVersion) {
-                $latestVersion = $dirVersion
+        $latestVersion = $null
+        foreach ($d in $dirs) {
+            if ($d.type -ne 'dir') { continue }
+            $dirVersion = [version]'0.0'
+            if ([version]::TryParse($d.name, [ref]$dirVersion)) {
+                if (-not $latestVersion -or $dirVersion -gt $latestVersion) {
+                    $latestVersion = $dirVersion
+                }
             }
         }
-    }
 
-    if ($latestVersion) {
-        # Fixed enterprise MSI endpoint per architecture. The downloaded file
-        # name carries the manifest version so Invoke-SetupDownload never
-        # reuses a stale cache of the unversioned URL.
-        $arch = Get-WindowsArch
-        $msiLeaf = if ($arch -eq 'arm64') {
-            'googlechromestandaloneenterprise_arm64.msi'
+        if ($latestVersion) {
+            # Fixed enterprise MSI endpoint per architecture. The downloaded file
+            # name carries the manifest version so Invoke-SetupDownload never
+            # reuses a stale cache of the unversioned URL.
+            $arch = Get-WindowsArch
+            $msiLeaf = if ($arch -eq 'arm64') {
+                'googlechromestandaloneenterprise_arm64.msi'
+            } else {
+                'googlechromestandaloneenterprise64.msi'
+            }
+            $releaseInfo = [pscustomobject]@{
+                Version     = $latestVersion
+                AssetName   = "chrome-$latestVersion-$arch.msi"
+                DownloadUrl = "https://dl.google.com/dl/chrome/install/$msiLeaf"
+            }
+            Write-Log -Message "Resolved manifest version: $latestVersion ($msiLeaf)"
+            # Record so a later -Offline run can serve this release from setup\.
+            Register-StagedEntry -Key 'chrome' -Tag "$latestVersion" -AssetName $releaseInfo.AssetName -Url $releaseInfo.DownloadUrl
         } else {
-            'googlechromestandaloneenterprise64.msi'
+            Write-Log -Level WARN -Message 'No Chrome version folder matched in the winget manifest.'
         }
-        $releaseInfo = [pscustomobject]@{
-            Version     = $latestVersion
-            AssetName   = "chrome-$latestVersion-$arch.msi"
-            DownloadUrl = "https://dl.google.com/dl/chrome/install/$msiLeaf"
-        }
-        Write-Log -Message "Resolved manifest version: $latestVersion ($msiLeaf)"
-    } else {
-        Write-Log -Level WARN -Message 'No Chrome version folder matched in the winget manifest.'
+    } catch {
+        if (-not $installed) { throw }
+        # A working Chrome should not hard-fail on a network or API failure.
+        Write-Log -Level WARN -Message "Release lookup failed, keeping installed Chrome $installed - skipping: $($_.Exception.Message)"
     }
-} catch {
-    if (-not $installed) { throw }
-    # A working Chrome should not hard-fail on a network or API failure.
-    Write-Log -Level WARN -Message "Release lookup failed, keeping installed Chrome $installed - skipping: $($_.Exception.Message)"
 }
 
 if (-not $releaseInfo -and -not $installed) {

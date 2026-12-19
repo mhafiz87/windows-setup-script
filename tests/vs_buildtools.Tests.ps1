@@ -204,4 +204,41 @@ Describe 'steps/vs_buildtools.ps1' {
         $log = [System.IO.File]::ReadAllText($global:vsStepLog)
         $log | Should -Match 'WARN {2}vs_buildtools\.exe exited with 1602'
     }
+
+    It 'offline mode installs from the staged component layout' {
+        $global:WindowsSetupOffline = $true
+        $global:vsLayoutExists = $true
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+        }
+        $log = [System.IO.File]::ReadAllText($global:vsStepLog)
+        $log | Should -Match 'offline'
+        $log | Should -Match 'Installed Microsoft\.VisualStudio\.Workload\.VCTools'
+        # The bootstrapper is not fetched: the layout's own installer runs.
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $ArgumentList -contains '--noweb'
+        }
+        Should -Invoke Start-Process -Exactly -Times 0 -ParameterFilter {
+            $ArgumentList -contains '--layout'
+        }
+    }
+
+    It 'offline mode skips when no component layout is staged' {
+        $global:WindowsSetupOffline = $true
+        $global:vsLayoutExists = $false
+        Mock Invoke-SetupDownload { throw 'offline must not fetch the bootstrapper' }
+        Mock Start-Process { throw 'nothing may run without a staged layout' }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+        }
+        $log = [System.IO.File]::ReadAllText($global:vsStepLog)
+        $log | Should -Match 'WARN {2}offline: no component layout'
+        Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
 }

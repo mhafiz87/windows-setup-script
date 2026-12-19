@@ -19,44 +19,62 @@ if ($installed) {
 }
 
 # --- Desired state: newest version listed in the winget manifest ---
+# Offline serves the release a staging run recorded; the manifest tree is
+# never consulted. No entry means VLC was never staged: warn and skip.
 $releaseInfo = $null
-try {
-    $manifestBase = 'manifests/v/VideoLAN/VLC'
-    Write-Log -Message 'Looking up the latest VLC release...'
-    $dirs = Invoke-SetupRequest -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Description 'winget manifest listing'
+if ($global:WindowsSetupOffline) {
+    $staged = Get-StagedEntry -Key 'vlc'
+    if (-not $staged) {
+        Write-Log -Level WARN -Message 'offline: no staged VLC release recorded - skipping.'
+        return
+    }
+    Write-Log -Message "offline: using staged VLC release ($($staged.tag))."
+    $releaseInfo = [pscustomobject]@{
+        TagName     = $staged.tag
+        AssetName   = $staged.assetName
+        DownloadUrl = $staged.url
+    }
+} else {
+    try {
+        $manifestBase = 'manifests/v/VideoLAN/VLC'
+        Write-Log -Message 'Looking up the latest VLC release...'
+        $dirs = Invoke-SetupRequest -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$manifestBase" -Description 'winget manifest listing'
 
-    $latestFolder = $null
-    $latestFolderVersion = $null
-    foreach ($d in $dirs) {
-        if ($d.type -ne 'dir') { continue }
-        $folderVersion = [version]'0.0'
-        if ([version]::TryParse($d.name, [ref]$folderVersion)) {
-            if (-not $latestFolderVersion -or $folderVersion -gt $latestFolderVersion) {
-                $latestFolder = $d.name
-                $latestFolderVersion = $folderVersion
+        $latestFolder = $null
+        $latestFolderVersion = $null
+        foreach ($d in $dirs) {
+            if ($d.type -ne 'dir') { continue }
+            $folderVersion = [version]'0.0'
+            if ([version]::TryParse($d.name, [ref]$folderVersion)) {
+                if (-not $latestFolderVersion -or $folderVersion -gt $latestFolderVersion) {
+                    $latestFolder = $d.name
+                    $latestFolderVersion = $folderVersion
+                }
             }
         }
-    }
 
-    if ($latestFolder) {
-        $yaml = Invoke-SetupRequest -Uri "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$manifestBase/$latestFolder/VideoLAN.VLC.installer.yaml" -Description 'winget installer manifest'
-        $arch = Get-WindowsArch
-        $suffix = if ($arch -eq 'arm64') { 'winarm64' } else { 'win64' }
-        $pattern = 'InstallerUrl:\s*(https://download\.videolan\.org/pub/videolan/vlc/([\d.]+)/' + $suffix + '/vlc-[\d.]+-' + $suffix + '\.msi)'
-        if ($yaml -match $pattern) {
-            $releaseInfo = [pscustomobject]@{
-                TagName     = $Matches[2]
-                AssetName   = Split-Path $Matches[1] -Leaf
-                DownloadUrl = $Matches[1]
+        if ($latestFolder) {
+            $yaml = Invoke-SetupRequest -Uri "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$manifestBase/$latestFolder/VideoLAN.VLC.installer.yaml" -Description 'winget installer manifest'
+            $arch = Get-WindowsArch
+            $suffix = if ($arch -eq 'arm64') { 'winarm64' } else { 'win64' }
+            $pattern = 'InstallerUrl:\s*(https://download\.videolan\.org/pub/videolan/vlc/([\d.]+)/' + $suffix + '/vlc-[\d.]+-' + $suffix + '\.msi)'
+            if ($yaml -match $pattern) {
+                $releaseInfo = [pscustomobject]@{
+                    TagName     = $Matches[2]
+                    AssetName   = Split-Path $Matches[1] -Leaf
+                    DownloadUrl = $Matches[1]
+                }
+                # Record so a later -Offline run can serve this release from setup\.
+                Register-StagedEntry -Key 'vlc' -Tag $Matches[2] -AssetName $releaseInfo.AssetName -Url $releaseInfo.DownloadUrl
+            } else {
+                Write-Log -Level WARN -Message "No $suffix VLC MSI URL found in manifest $latestFolder."
             }
-        } else {
-            Write-Log -Level WARN -Message "No $suffix VLC MSI URL found in manifest $latestFolder."
         }
+    } catch {
+        if (-not $installed) { throw }
+        # A working VLC should not hard-fail on a network or API failure.
+        Write-Log -Level WARN -Message "Release lookup failed, keeping installed VLC $installed - skipping: $($_.Exception.Message)"
     }
-} catch {
-    if (-not $installed) { throw }
-    # A working VLC should not hard-fail on a network or API failure.
-    Write-Log -Level WARN -Message "Release lookup failed, keeping installed VLC $installed - skipping: $($_.Exception.Message)"
 }
 
 if (-not $releaseInfo -and -not $installed) {

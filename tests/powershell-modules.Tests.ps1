@@ -71,4 +71,20 @@ Describe 'steps/powershell-modules.ps1' {
         $global:pwshCalls | Should -HaveCount 0
         $global:psModuleCalls | Should -BeNullOrEmpty
     }
+
+    It 'skips in offline mode without installing or re-invoking' {
+        $global:WindowsSetupOffline = $true
+        Mock Install-SetupPsModule { $global:psModuleCalls += $Name }
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\powershell-modules.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+        }
+        # The offline decision happens before the pwsh re-invoke, so both
+        # engines must skip without spawning a child or installing.
+        $log = Get-Content $global:WindowsSetupLogPath -Raw
+        $log | Should -Match 'WARN {2}offline'
+        $global:pwshCalls | Should -HaveCount 0
+        $global:psModuleCalls | Should -BeNullOrEmpty
+    }
 }

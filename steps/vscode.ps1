@@ -30,26 +30,42 @@ if (Test-Path $markerPath) {
 }
 
 # --- Desired state: latest stable VS Code user installer ---
-$arch = Get-WindowsArch
-$platform = if ($arch -eq 'arm64') { 'win32-arm64-user' } else { 'win32-x64-user' }
-Write-Log -Message "Looking up the latest VS Code $arch release..."
 $latestVersion = $null
 $assetName = $null
 $downloadUrl = $null
-try {
-    $location = Get-RedirectLocation -Url "https://update.code.visualstudio.com/latest/$platform/stable"
-    if ($location -and $location -match 'VSCodeUserSetup-(x64|arm64)-(\d+\.\d+\.\d+)\.exe') {
-        $assetName = $Matches[0]
-        $latestVersion = [version]$Matches[2]
-        $downloadUrl = $location
-        Write-Log -Message "Resolved release: $assetName"
-    } else {
-        Write-Log -Level WARN -Message 'Could not parse a VS Code version from the redirect.'
+if ($global:WindowsSetupOffline) {
+    # Offline serves the release a staging run recorded; the update endpoint is
+    # never consulted. No entry means VS Code was never staged: warn and skip.
+    $staged = Get-StagedEntry -Key 'vscode'
+    if (-not $staged) {
+        Write-Log -Level WARN -Message 'offline: no staged VS Code release recorded - skipping.'
+        return
     }
-} catch {
-    if (-not $installed) { throw }
-    # A working VS Code should not hard-fail on a network hiccup.
-    Write-Log -Level WARN -Message "Release lookup failed, keeping installed VS Code $installed - skipping update: $($_.Exception.Message)"
+    Write-Log -Message "offline: using staged VS Code release ($($staged.tag))."
+    $latestVersion = [version]$staged.tag
+    $assetName = $staged.assetName
+    $downloadUrl = $staged.url
+} else {
+    $arch = Get-WindowsArch
+    $platform = if ($arch -eq 'arm64') { 'win32-arm64-user' } else { 'win32-x64-user' }
+    Write-Log -Message "Looking up the latest VS Code $arch release..."
+    try {
+        $location = Get-RedirectLocation -Url "https://update.code.visualstudio.com/latest/$platform/stable"
+        if ($location -and $location -match 'VSCodeUserSetup-(x64|arm64)-(\d+\.\d+\.\d+)\.exe') {
+            $assetName = $Matches[0]
+            $latestVersion = [version]$Matches[2]
+            $downloadUrl = $location
+            Write-Log -Message "Resolved release: $assetName"
+            # Record so a later -Offline run can serve this release from setup\.
+            Register-StagedEntry -Key 'vscode' -Tag "$latestVersion" -AssetName $assetName -Url $downloadUrl
+        } else {
+            Write-Log -Level WARN -Message 'Could not parse a VS Code version from the redirect.'
+        }
+    } catch {
+        if (-not $installed) { throw }
+        # A working VS Code should not hard-fail on a network hiccup.
+        Write-Log -Level WARN -Message "Release lookup failed, keeping installed VS Code $installed - skipping update: $($_.Exception.Message)"
+    }
 }
 
 if (-not $latestVersion -and -not $installed) {

@@ -27,6 +27,13 @@ if ($global:WindowsSetupDownloadOnly) {
     return
 }
 
+# Offline is decided at the same point: PSGallery installs need the network,
+# and there is nothing to stage for them.
+if ($global:WindowsSetupOffline) {
+    Write-Log -Level WARN -Message 'offline: modules install via PSGallery from the network - skipping.'
+    return
+}
+
 # --- Runtime handoff: the install must happen under pwsh 7 ---
 if ($PSVersionTable.PSEdition -ne 'Core') {
     if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
