@@ -66,7 +66,7 @@ Describe 'steps/nodejs.ps1' {
         $global:fnmCalls | Should -Contain 'exec --using=default -- node --version'
     }
 
-    It 'skips the fnm-managed install in download-only mode' {
+    It 'skips fnm entirely in download-only mode (fnm may not be installed)' {
         $global:WindowsSetupDownloadOnly = $true
         $global:fnmDefault = ''  # would normally install, but download-only skips it
         try {
@@ -76,7 +76,8 @@ Describe 'steps/nodejs.ps1' {
         }
         $log = Get-Content $global:nodeStepLog -Raw
         $log | Should -Match 'download-only'
-        $global:fnmCalls | Should -Not -Contain 'install v26.15.0'
-        $global:fnmCalls | Should -Not -Contain 'default v26.15.0'
+        # The fnm step skips extracting in download-only mode, so fnm may not
+        # even be on PATH here: the step must not invoke fnm at all.
+        $global:fnmCalls | Should -HaveCount 0
     }
 }

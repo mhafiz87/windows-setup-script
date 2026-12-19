@@ -8,6 +8,13 @@
 
 $ErrorActionPreference = 'Stop'
 
+if ($global:WindowsSetupDownloadOnly) {
+    # Node.js is installed by fnm; there is no installer to fetch, and the fnm
+    # step skips extracting in this mode, so fnm may not even be on PATH.
+    Write-Log -Message 'download-only: Node.js is installed by fnm; nothing to fetch.'
+    return
+}
+
 if (-not (Get-Command fnm -ErrorAction SilentlyContinue)) {
     throw 'fnm is not installed - run the fnm step first (setup.ps1 orders it before this one).'
 }
@@ -49,8 +56,6 @@ if ($targetVersion) {
 
     if ($currentVersion -and ($currentVersion -replace '^v', '') -eq ($targetVersion -replace '^v', '')) {
         Write-Log -Message "fnm default $currentVersion is the latest LTS ($targetVersion) - nothing to do."
-    } elseif ($global:WindowsSetupDownloadOnly) {
-        Write-Log -Message 'download-only: Node.js is installed by fnm; skipping install.'
     } else {
         Write-Log -Message "Installing Node.js $targetVersion via fnm..."
         $install = Invoke-Fnm -Arguments @('install', $targetVersion)
@@ -66,11 +71,6 @@ if ($targetVersion) {
         }
         Write-Log -Message "fnm default set to $targetVersion"
     }
-}
-
-if ($global:WindowsSetupDownloadOnly) {
-    # Nothing was installed; skip verification and the coexistence flag.
-    return
 }
 
 # --- Verify: node runs inside the fnm context ---
