@@ -81,6 +81,21 @@ Describe 'steps/vs_buildtools.ps1' {
         }
     }
 
+    It 'passes en-US regardless of an unsupported OS culture' {
+        # VS rejects cultures outside its fixed locale list (the original en-MY
+        # failure). Mock one so the assertion is deterministic on any host and
+        # catches a revert to culture-based --lang even on an en-US machine (CI).
+        Mock Get-Culture { [pscustomobject]@{ Name = 'en-MY' } }
+
+        & (Join-Path $PSScriptRoot '..\steps\vs_buildtools.ps1')
+
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $ArgumentList -contains '--layout' -and
+            $ArgumentList -contains 'en-US' -and
+            $ArgumentList -notcontains 'en-MY'
+        }
+    }
+
     It 'reuses an existing layout instead of downloading again' {
         $global:vsLayoutExists = $true
 

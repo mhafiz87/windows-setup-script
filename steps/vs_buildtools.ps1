@@ -55,14 +55,15 @@ $layoutInstaller = Join-Path $componentsDir 'vs_buildtools.exe'
 if (Test-Path $layoutInstaller) {
     Write-Log -Message "Component layout already present at $componentsDir - reusing."
 } else {
-    # --lang keeps the layout to the OS language; without it the bootstrapper
-    # can pull every locale (~0.5 GB each).
+    # --lang keeps the layout to one language; without it the bootstrapper can
+    # pull every locale (~0.5 GB each). en-US is always supported by VS - an OS
+    # culture like en-MY is not in VS's locale list and fails planning with 1603.
     $layoutArgs = @(
         '--quiet'
         '--wait'
         '--norestart'
         '--layout', $componentsDir
-        '--lang', (Get-Culture).Name
+        '--lang', 'en-US'
         '--add', $workloadId
     )
     Write-Log -Message "Downloading $workloadId components to $componentsDir (several GB and can take a while)..."
