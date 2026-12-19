@@ -10,17 +10,32 @@ Describe 'setup.ps1' {
         $script:setupPs1 = Join-Path $PSScriptRoot '..\setup.ps1'
         $script:repoRoot = Split-Path $PSScriptRoot -Parent
         $script:logDir = Join-Path $script:repoRoot 'setup\logs'
+        # Dot-source the lib so its functions can be mocked regardless of which
+        # test file happened to run first.
+        . (Join-Path $PSScriptRoot '..\steps\lib\common.ps1')
         # Running the orchestrator creates a real log file (Initialize-SetupLog
         # derives its path from the repo, not TestDrive). Snapshot what exists
         # so AfterAll deletes only what these tests created.
         $script:preExistingLogs = @(Get-ChildItem $script:logDir -Filter *.log -ErrorAction SilentlyContinue |
             Select-Object -ExpandProperty FullName)
+        # Step names parsed from setup.ps1 itself so the list never drifts; the
+        # class excludes backslashes so the 'steps\lib\common.ps1' dot-source
+        # line does not match.
+        $script:stepNames = @([regex]::Matches((Get-Content $script:setupPs1 -Raw), "'steps\\([^'\\]+)\.ps1'") |
+            ForEach-Object { $_.Groups[1].Value })
+        if ($script:stepNames.Count -eq 0) { throw 'Failed to parse step names from setup.ps1.' }
+        # Hermetic manifest: never read or write the repo's real setup\staged.json
+        # (machines that ran setup for real have one; the tests must neither
+        # depend on it nor touch it).
+        $global:WindowsSetupTestManifestPath = Join-Path $TestDrive 'staged.json'
+        Mock Get-StagedManifestPath { $global:WindowsSetupTestManifestPath }
     }
 
     AfterAll {
         Get-ChildItem $script:logDir -Filter *.log -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -notin $script:preExistingLogs } |
             Remove-Item
+        Remove-Item Variable:global:WindowsSetupTestManifestPath -ErrorAction SilentlyContinue
     }
 
     BeforeEach {
@@ -36,6 +51,9 @@ Describe 'setup.ps1' {
         $global:WindowsSetupForceDownload = $false
         $global:WindowsSetupLogInitialized = $false
         $global:WindowsSetupLogPath = $null
+        $global:WindowsSetupOffline = $false
+        $global:WindowsSetupSkipStep = $false
+        $global:WindowsSetupStagedIndex = $null
     }
 
     It 'resets flag globals leaked by a previous run in the same session' {
@@ -57,16 +75,9 @@ Describe 'setup.ps1' {
         $global:WindowsSetupLogInitialized = $true
         $global:WindowsSetupLogPath = $sentinel
 
-        # Derive exclusions from setup.ps1's own step list so every step is
-        # skipped: the run proves flag handling without installing/downloading.
-        # The class excludes backslashes so the 'steps\lib\common.ps1'
-        # dot-source line does not match.
-        $text = Get-Content $script:setupPs1 -Raw
-        $names = @([regex]::Matches($text, "'steps\\([^'\\]+)\.ps1'") |
-            ForEach-Object { $_.Groups[1].Value })
-        if ($names.Count -eq 0) { throw 'Failed to parse step names from setup.ps1.' }
-
-        & $script:setupPs1 -DownloadOnly -Exclude $names
+        # $script:stepNames (parsed in BeforeAll) excludes every step: the run
+        # proves flag handling without installing/downloading.
+        & $script:setupPs1 -DownloadOnly -Exclude $script:stepNames
 
         # The run must not log to the stale session file...
         Get-Content $sentinel -Raw | Should -Not -Match 'Download-only mode'
@@ -84,5 +95,26 @@ Describe 'setup.ps1' {
         { & $script:setupPs1 -Exclude 'definitely-not-a-step' } | Should -Not -Throw
         $LASTEXITCODE | Should -Be 1
         Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Unknown app'
+    }
+
+    It 'rejects -Offline together with -DownloadOnly' {
+        & $script:setupPs1 -Offline -DownloadOnly
+        $LASTEXITCODE | Should -Be 1
+        Get-Content $global:WindowsSetupLogPath -Raw | Should -Match '-Offline installs from staged installers'
+    }
+
+    It 'logs offline mode and completes when every step is excluded' {
+        & $script:setupPs1 -Offline -Exclude $script:stepNames
+        $global:WindowsSetupOffline | Should -BeTrue
+        $log = Get-Content $global:WindowsSetupLogPath -Raw
+        $log | Should -Match 'Offline mode'
+        $log | Should -Match 'Setup complete'
+    }
+
+    It 'writes the staged index after a normal run but never when offline' {
+        Mock Write-StagedIndex { }
+        & $script:setupPs1 -Exclude $script:stepNames
+        & $script:setupPs1 -Offline -Exclude $script:stepNames
+        Should -Invoke Write-StagedIndex -Exactly -Times 1
     }
 }

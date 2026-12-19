@@ -359,6 +359,109 @@ Describe 'steps/lib/common.ps1' {
             Should -Invoke Invoke-WebRequest -Exactly -Times 0
             Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Using cached installer: x.zip'
         }
+
+        It 'offline mode raises the skip sentinel when the staged file is missing' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-offline.log'
+            $global:WindowsSetupOffline = $true
+            $global:WindowsSetupSkipStep = $false
+            Mock Test-Path { return $false }  # the staged file was not copied over
+            Mock Start-Sleep { }
+            Mock Invoke-WebRequest { throw 'offline must never reach the network' }
+            try {
+                { Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip') } |
+                    Should -Throw '*was not staged*'
+                $global:WindowsSetupSkipStep | Should -BeTrue
+                Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            } finally {
+                $global:WindowsSetupOffline = $false
+                $global:WindowsSetupSkipStep = $false
+            }
+        }
+
+        It 'offline mode still uses a staged file that is present' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-offline-cached.log'
+            $global:WindowsSetupOffline = $true
+            Mock Test-Path { return $true }  # the staged file was copied over
+            Mock Invoke-WebRequest { throw 'a staged file must not be re-downloaded' }
+            try {
+                Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip')
+                Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Using cached installer: x.zip'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            } finally {
+                $global:WindowsSetupOffline = $false
+            }
+        }
+    }
+
+    Describe 'Staged manifest' {
+        BeforeEach {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupSkipStep = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+        AfterEach {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupSkipStep = $false
+            $global:WindowsSetupStagedIndex = $null
+        }
+
+        It 'round-trips entries through staged.json' {
+            Mock Get-StagedManifestPath { Join-Path $TestDrive 'staged.json' }
+            Register-StagedEntry -Key 'fake/repo' -Tag 'v1.0.0' -AssetName 'Fake-1.0.0.exe' -Url 'https://example.invalid/1'
+            Write-StagedIndex
+            $global:WindowsSetupStagedIndex = $null
+            Read-StagedIndex
+            $global:WindowsSetupStagedIndex.Count | Should -Be 1
+            $entry = Get-StagedEntry -Key 'fake/repo'
+            $entry.tag | Should -Be 'v1.0.0'
+            $entry.assetName | Should -Be 'Fake-1.0.0.exe'
+            $entry.url | Should -Be 'https://example.invalid/1'
+        }
+
+        It 'upserts by key instead of duplicating' {
+            Register-StagedEntry -Key 'fake/repo' -Tag 'v1' -AssetName 'a.exe' -Url 'https://example.invalid/1'
+            Register-StagedEntry -Key 'fake/repo' -Tag 'v2' -AssetName 'b.exe' -Url 'https://example.invalid/2'
+            $global:WindowsSetupStagedIndex.Count | Should -Be 1
+            (Get-StagedEntry -Key 'fake/repo').tag | Should -Be 'v2'
+        }
+
+        It 'starts empty when no manifest exists' {
+            Mock Get-StagedManifestPath { Join-Path $TestDrive 'absent.json' }
+            Read-StagedIndex
+            $global:WindowsSetupStagedIndex.Count | Should -Be 0
+            Get-StagedEntry -Key 'nope' | Should -BeNull
+        }
+
+        It 'degrades to empty with a warning when the manifest is corrupt' {
+            $corrupt = Join-Path $TestDrive 'corrupt.json'
+            Mock Get-StagedManifestPath { $corrupt }
+            Set-Content -Path $corrupt -Value '{not json'
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'manifest-corrupt.log'
+            Read-StagedIndex
+            $global:WindowsSetupStagedIndex.Count | Should -Be 0
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'unreadable'
+        }
+
+        It 'skips writing when the index is empty' {
+            Mock Get-StagedManifestPath { Join-Path $TestDrive 'never-written.json' }
+            Write-StagedIndex
+            Test-Path (Join-Path $TestDrive 'never-written.json') | Should -BeFalse
+        }
+
+        It 'Consume-SkipSentinel fires once per sentinel while offline' {
+            $global:WindowsSetupOffline = $true
+            $global:WindowsSetupSkipStep = $true
+            Consume-SkipSentinel | Should -BeTrue
+            $global:WindowsSetupSkipStep | Should -BeFalse
+            Consume-SkipSentinel | Should -BeFalse
+        }
+
+        It 'Consume-SkipSentinel never fires outside offline mode' {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupSkipStep = $true
+            Consume-SkipSentinel | Should -BeFalse
+            $global:WindowsSetupSkipStep | Should -BeTrue  # left for the real error path
+        }
     }
 
     Describe 'Expand-SetupArchive' {
@@ -481,6 +584,52 @@ Describe 'steps/lib/common.ps1' {
             Mock Start-Sleep { }  # the helper retries before giving up
             Mock Invoke-RestMethod { throw 'API down' }
             { Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '.*' } | Should -Throw
+        }
+
+        It 'records the resolved release into the staged index' {
+            $global:WindowsSetupStagedIndex = $null
+            Mock Invoke-RestMethod { Get-FakeReleaseResponse }
+            Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$' | Out-Null
+            $entry = Get-StagedEntry -Key 'fake/repo'
+            $entry.tag | Should -Be 'v2.0.0'
+            $entry.assetName | Should -Be 'Fake-2.0.0-64-bit.exe'
+            $entry.url | Should -Be 'https://example.invalid/2'
+            $global:WindowsSetupStagedIndex = $null  # do not leak into siblings
+        }
+
+        It 'offline mode serves the staged release without touching the network' {
+            $global:WindowsSetupOffline = $true
+            $global:WindowsSetupStagedIndex = $null
+            Register-StagedEntry -Key 'fake/repo' -Tag 'v2.0.0' -AssetName 'Fake-2.0.0-64-bit.exe' -Url 'https://example.invalid/2'
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'release-offline.log'
+            Mock Start-Sleep { }
+            Mock Invoke-RestMethod { throw 'offline must not hit the API' }
+            try {
+                $result = Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$'
+                $result.TagName | Should -Be 'v2.0.0'
+                $result.AssetName | Should -Be 'Fake-2.0.0-64-bit.exe'
+                $result.DownloadUrl | Should -Be 'https://example.invalid/2'
+                Should -Invoke Invoke-RestMethod -Exactly -Times 0
+            } finally {
+                $global:WindowsSetupOffline = $false
+                $global:WindowsSetupStagedIndex = $null
+            }
+        }
+
+        It 'offline mode returns null when the repo was never staged' {
+            $global:WindowsSetupOffline = $true
+            $global:WindowsSetupStagedIndex = [ordered]@{}
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'release-offline-miss.log'
+            Mock Start-Sleep { }
+            Mock Invoke-RestMethod { throw 'offline must not hit the API' }
+            try {
+                Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '.*' | Should -BeNull
+                Should -Invoke Invoke-RestMethod -Exactly -Times 0
+                Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'no staged release recorded'
+            } finally {
+                $global:WindowsSetupOffline = $false
+                $global:WindowsSetupStagedIndex = $null
+            }
         }
     }
 

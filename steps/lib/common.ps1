@@ -243,6 +243,77 @@ function Get-InstalledVersion {
     return $null
 }
 
+# --- Staged manifest (setup\staged.json): the map -Offline runs install from.
+# Key = GitHub repo or app name; the cache file name is re-derived from the
+# entry, never stored, so it always matches what staging downloaded.
+
+function Get-StagedManifestPath {
+    # Same repo-root derivation as Initialize-SetupLog: this lib lives in steps\lib\.
+    $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+    return (Join-Path $repoRoot 'setup\staged.json')
+}
+
+function Read-StagedIndex {
+    # Load the manifest into the run's index. setup.ps1 calls this at start;
+    # a corrupt manifest degrades to empty (with a warning), not a dead run.
+    $global:WindowsSetupStagedIndex = [ordered]@{}
+    $manifestPath = Get-StagedManifestPath
+    if (-not (Test-Path $manifestPath)) { return }
+    try {
+        $entries = @(Get-Content $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json)
+        foreach ($entry in $entries) {
+            if ($entry.key -and $entry.tag -and $entry.assetName -and $entry.url) {
+                $global:WindowsSetupStagedIndex[$entry.key] = $entry
+            }
+        }
+    } catch {
+        Write-Log -Level WARN -Message "staged.json is unreadable ($($_.Exception.Message)) - continuing with an empty index."
+    }
+}
+
+function Write-StagedIndex {
+    # Persist the index. setup.ps1 calls this at the end of a non-offline run;
+    # an empty index writes nothing, so a run that resolved no releases cannot
+    # clobber an existing manifest.
+    if (-not $global:WindowsSetupStagedIndex -or $global:WindowsSetupStagedIndex.Count -eq 0) { return }
+    $manifestPath = Get-StagedManifestPath
+    New-Item -ItemType Directory -Path (Split-Path $manifestPath -Parent) -Force | Out-Null
+    @($global:WindowsSetupStagedIndex.Values) | ConvertTo-Json -Depth 5 | Set-Content -Path $manifestPath -Encoding ASCII
+}
+
+function Register-StagedEntry {
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][string]$Tag,
+        [Parameter(Mandatory)][string]$AssetName,
+        [Parameter(Mandatory)][string]$Url
+    )
+    if (-not $global:WindowsSetupStagedIndex) { $global:WindowsSetupStagedIndex = [ordered]@{} }
+    $global:WindowsSetupStagedIndex[$Key] = [pscustomobject]@{
+        key       = $Key
+        tag       = $Tag
+        assetName = $AssetName
+        url       = $Url
+    }
+}
+
+function Get-StagedEntry {
+    param([Parameter(Mandatory)][string]$Key)
+    if (-not $global:WindowsSetupStagedIndex) { return $null }
+    if ($global:WindowsSetupStagedIndex.Contains($Key)) { return $global:WindowsSetupStagedIndex[$Key] }
+    return $null
+}
+
+function Consume-SkipSentinel {
+    # Invoke-SetupDownload's offline guard sets the flag before throwing; the
+    # setup.ps1 step loop consumes it to skip the step and continue the run.
+    if ($global:WindowsSetupOffline -and $global:WindowsSetupSkipStep) {
+        $global:WindowsSetupSkipStep = $false
+        return $true
+    }
+    return $false
+}
+
 function Invoke-SetupDownload {
     param(
         [Parameter(Mandatory)][string]$Url,
@@ -256,6 +327,13 @@ function Invoke-SetupDownload {
     if (Test-Path $DestinationPath) {
         Write-Log -Message "Using cached installer: $leaf"
         return
+    }
+    # Offline must never reach for the network: flag the step for skipping and
+    # stop here; the setup.ps1 loop turns the sentinel into a warning.
+    if ($global:WindowsSetupOffline) {
+        Write-Log -Level WARN -Message "offline: staged installer '$leaf' is missing - cannot fetch it."
+        $global:WindowsSetupSkipStep = $true
+        throw "Offline mode: '$leaf' was not staged in setup\; skipping this step."
     }
     New-Item -ItemType Directory -Path (Split-Path $DestinationPath -Parent) -Force | Out-Null
     $partPath = "$DestinationPath.part"
@@ -410,6 +488,23 @@ function Get-NewestReleaseAsset {
         [int]$PerPage = 30
     )
 
+    # Offline serves the staged release from the manifest instead of the network;
+    # no entry means the app was never staged, so return $null (the step's
+    # existing handling decides skip vs. fail).
+    if ($global:WindowsSetupOffline) {
+        $staged = Get-StagedEntry -Key $Repo
+        if ($staged) {
+            Write-Log -Message "offline: using staged release for $Repo ($($staged.tag))."
+            return [pscustomobject]@{
+                TagName     = $staged.tag
+                AssetName   = $staged.assetName
+                DownloadUrl = $staged.url
+            }
+        }
+        Write-Log -Level WARN -Message "offline: no staged release recorded for $Repo."
+        return $null
+    }
+
     $releases = Invoke-SetupRequest `
         -Uri "https://api.github.com/repos/$Repo/releases?per_page=$PerPage" `
         -Description "GitHub release lookup ($Repo)"
@@ -418,6 +513,8 @@ function Get-NewestReleaseAsset {
         if ($r.prerelease -or $r.draft) { continue }
         $candidate = $r.assets | Where-Object { $_.name -match $AssetPattern } | Select-Object -First 1
         if ($candidate) {
+            # Record so a later -Offline run can serve this release from setup\.
+            Register-StagedEntry -Key $Repo -Tag $r.tag_name -AssetName $candidate.name -Url $candidate.browser_download_url
             return [pscustomobject]@{
                 TagName     = $r.tag_name
                 AssetName   = $candidate.name

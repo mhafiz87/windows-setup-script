@@ -6,23 +6,29 @@
 #   ... -File .\setup.ps1 -DownloadOnly -Force
 # Skip apps (no install, no download): ... -File .\setup.ps1 -Exclude git,vscode
 # Pick the exclusions interactively: ... -File .\setup.ps1 -ExcludeMenu
+# Install from installers already staged in setup\ (never downloads):
+#   ... -File .\setup.ps1 -Offline
 
 param(
     [switch]$DownloadOnly,
     [switch]$Force,       # with -DownloadOnly: fetch latest installers even for up-to-date apps
     [string[]]$Exclude,   # step names to skip, e.g. 'git', 'vs_buildtools'
-    [switch]$ExcludeMenu  # interactive multi-select of steps to skip
+    [switch]$ExcludeMenu, # interactive multi-select of steps to skip
+    [switch]$Offline      # install from installers staged in setup\; never download
 )
 
 . (Join-Path $PSScriptRoot 'steps\lib\common.ps1')
 
 $ErrorActionPreference = 'Stop'
 
-# Steps read these globals to decide whether to download or install. Assign
-# them unconditionally: they live in the interactive session's global scope,
-# so a previous run's -DownloadOnly would otherwise leak into this one.
+# Steps read these globals to decide whether to download, install, or work
+# offline from the staged manifest. Assign them unconditionally: they live in
+# the interactive session's global scope, so a previous run's -DownloadOnly
+# would otherwise leak into this one.
 $global:WindowsSetupDownloadOnly = [bool]$DownloadOnly
 $global:WindowsSetupForceDownload = [bool]$Force
+$global:WindowsSetupOffline = [bool]$Offline
+$global:WindowsSetupSkipStep = $false
 
 # Steps run top to bottom; append new steps at the end.
 $steps = @(
@@ -67,6 +73,13 @@ if ($Force -and -not $DownloadOnly) {
     exit 1
 }
 
+# -Offline installs from what setup\ already holds; staging (-DownloadOnly) in
+# the same run contradicts that. Mirrors the -Force guard: WARN + exit 1.
+if ($Offline -and $DownloadOnly) {
+    Write-Log -Level WARN -Message '-Offline installs from staged installers; it cannot stage (-DownloadOnly) in the same run.'
+    exit 1
+}
+
 # --- Exclusions: -Exclude values and/or an -ExcludeMenu selection ---
 # App name = step file name without extension (steps\7zip.ps1 -> 7zip).
 $appNames = @($steps | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
@@ -94,21 +107,41 @@ if ($DownloadOnly) {
     }
 }
 
-foreach ($step in $steps) {
-    $appName = [IO.Path]::GetFileNameWithoutExtension($step)
-    if ($excluded -contains $appName) {
-        Write-Log -Message "Excluded: $appName - skipping $step"
-        continue
+if ($Offline) {
+    Write-Log -Message 'Offline mode: installing from installers staged in setup\; no downloads.'
+}
+
+# Load the staged manifest once per run: steps upsert into it as they resolve
+# releases, and the finally-block write merges back. Offline runs never write.
+Read-StagedIndex
+
+try {
+    foreach ($step in $steps) {
+        $appName = [IO.Path]::GetFileNameWithoutExtension($step)
+        if ($excluded -contains $appName) {
+            Write-Log -Message "Excluded: $appName - skipping $step"
+            continue
+        }
+        $path = Join-Path $PSScriptRoot $step
+        Write-Log -Message "=== $step ==="
+        # Clear any stale sentinel so a later real error is never mistaken for it.
+        $global:WindowsSetupSkipStep = $false
+        try {
+            & $path
+        } catch {
+            if (Consume-SkipSentinel) {
+                Write-Log -Level WARN -Message "Offline: no staged installer for $appName - skipping $step."
+                continue
+            }
+            Write-Log -Level ERROR -Message "Step failed: $step"
+            Write-Log -Level ERROR -Message $_.Exception.Message
+            Write-Log -Level ERROR -Message ($_.ScriptStackTrace -replace "`r`n|`n", ' | ')
+            throw
+        }
     }
-    $path = Join-Path $PSScriptRoot $step
-    Write-Log -Message "=== $step ==="
-    try {
-        & $path
-    } catch {
-        Write-Log -Level ERROR -Message "Step failed: $step"
-        Write-Log -Level ERROR -Message $_.Exception.Message
-        Write-Log -Level ERROR -Message ($_.ScriptStackTrace -replace "`r`n|`n", ' | ')
-        throw
+} finally {
+    if (-not $Offline) {
+        Write-StagedIndex
     }
 }
 
