@@ -70,7 +70,14 @@ if ($Force -and -not $DownloadOnly) {
 # --- Exclusions: -Exclude values and/or an -ExcludeMenu selection ---
 # App name = step file name without extension (steps\7zip.ps1 -> 7zip).
 $appNames = @($steps | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
-$exclusion = Resolve-Exclusion -KnownNames $appNames -Requested $Exclude -Menu:$ExcludeMenu
+try {
+    $exclusion = Resolve-Exclusion -KnownNames $appNames -Requested $Exclude -Menu:$ExcludeMenu
+} catch {
+    # A typo'd -Exclude (or a menu error) is a hard stop. Log it so the trace
+    # in setup\logs shows why the run aborted, not just the console.
+    Write-Log -Level ERROR -Message $_.Exception.Message
+    exit 1
+}
 if ($exclusion.Cancelled) {
     Write-Log -Level WARN -Message 'Exclusion menu cancelled - aborting setup.'
     exit 1

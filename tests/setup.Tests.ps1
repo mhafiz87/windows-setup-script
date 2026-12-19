@@ -77,4 +77,12 @@ Describe 'setup.ps1' {
         $global:WindowsSetupDownloadOnly | Should -BeTrue
         $global:WindowsSetupForceDownload | Should -BeFalse
     }
+
+    It 'logs the unknown -Exclude names and exits 1 instead of throwing' {
+        # A typo'd -Exclude threw uncaught: the trace hit the console but
+        # setup\logs only recorded 'Setup log started.'. Log it, then exit 1.
+        { & $script:setupPs1 -Exclude 'definitely-not-a-step' } | Should -Not -Throw
+        $LASTEXITCODE | Should -Be 1
+        Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Unknown app'
+    }
 }
