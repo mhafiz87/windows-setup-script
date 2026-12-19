@@ -10,7 +10,16 @@ function Initialize-SetupLog {
     $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     $logDir = Join-Path $repoRoot 'setup\logs'
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-    $global:WindowsSetupLogPath = Join-Path $logDir ('setup-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    # Second-precision names collide when two runs start in the same second;
+    # suffix each collision instead of appending every run to one file.
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $logPath = Join-Path $logDir ('setup-{0}.log' -f $stamp)
+    $suffix = 1
+    while (Test-Path $logPath) {
+        $logPath = Join-Path $logDir ('setup-{0}-{1}.log' -f $stamp, $suffix)
+        $suffix++
+    }
+    $global:WindowsSetupLogPath = $logPath
     $global:WindowsSetupLogInitialized = $true
     Write-Log -Message 'Setup log started.'
 }

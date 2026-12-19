@@ -30,6 +30,52 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Initialize-SetupLog' {
+        It 'gives a same-second run its own file instead of appending to the claimed one' {
+            # Initialize-SetupLog derives the log dir from the repo, not TestDrive:
+            # snapshot what exists so cleanup only removes what this test creates.
+            # common.ps1 sits two levels down (steps\lib); this test file sits one
+            # level down (tests), so the repo root is one Split-Path up.
+            $repoRoot = Split-Path $PSScriptRoot -Parent
+            $logDir = Join-Path $repoRoot 'setup\logs'
+            $preExisting = @(Get-ChildItem $logDir -Filter *.log -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty FullName)
+            # Sibling Describes rely on whatever log path the Write-Log tests left
+            # behind, so restore the pre-test value instead of nulling it.
+            $prevPath = $global:WindowsSetupLogPath
+
+            # Pin the clock so the collision is deterministic, not a race with
+            # the second hand.
+            $fixed = [datetime]'2026-12-19 10:00:00'
+            Mock Get-Date {
+                param([string]$Format)
+                if ($Format) { return $fixed.ToString($Format) }
+                return $fixed
+            }
+
+            # An earlier run in the same second already claimed the base name.
+            $stamp = $fixed.ToString('yyyyMMdd-HHmmss')
+            $claimed = Join-Path $logDir "setup-$stamp.log"
+            New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+            Set-Content -Path $claimed -Value 'earlier run'
+
+            try {
+                $global:WindowsSetupLogInitialized = $false
+                Initialize-SetupLog
+                $global:WindowsSetupLogPath | Should -Be (Join-Path $logDir "setup-$stamp-1.log")
+                # The claimed file must not gain this run's lines.
+                Get-Content $claimed -Raw | Should -Not -Match 'Setup log started'
+            } finally {
+                $global:WindowsSetupLogInitialized = $true
+                $global:WindowsSetupLogPath = $prevPath
+                Remove-Item $claimed -Force -ErrorAction SilentlyContinue
+                Get-ChildItem $logDir -Filter *.log -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -notin $preExisting } |
+                    Remove-Item
+            }
+        }
+    }
+
     Describe 'Read-Setting' {
         It 'returns the default on empty input' {
             Mock Read-Host { '' }
