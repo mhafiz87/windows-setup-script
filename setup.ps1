@@ -130,7 +130,7 @@ try {
         try {
             & $path
         } catch {
-            if (Consume-SkipSentinel) {
+            if (Test-SkipSentinel) {
                 Write-Log -Level WARN -Message "Offline: no staged installer for $appName - skipping $step."
                 continue
             }

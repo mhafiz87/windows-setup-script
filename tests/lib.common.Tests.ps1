@@ -448,18 +448,18 @@ Describe 'steps/lib/common.ps1' {
             Test-Path (Join-Path $TestDrive 'never-written.json') | Should -BeFalse
         }
 
-        It 'Consume-SkipSentinel fires once per sentinel while offline' {
+        It 'Test-SkipSentinel fires once per sentinel while offline' {
             $global:WindowsSetupOffline = $true
             $global:WindowsSetupSkipStep = $true
-            Consume-SkipSentinel | Should -BeTrue
+            Test-SkipSentinel | Should -BeTrue
             $global:WindowsSetupSkipStep | Should -BeFalse
-            Consume-SkipSentinel | Should -BeFalse
+            Test-SkipSentinel | Should -BeFalse
         }
 
-        It 'Consume-SkipSentinel never fires outside offline mode' {
+        It 'Test-SkipSentinel never fires outside offline mode' {
             $global:WindowsSetupOffline = $false
             $global:WindowsSetupSkipStep = $true
-            Consume-SkipSentinel | Should -BeFalse
+            Test-SkipSentinel | Should -BeFalse
             $global:WindowsSetupSkipStep | Should -BeTrue  # left for the real error path
         }
     }

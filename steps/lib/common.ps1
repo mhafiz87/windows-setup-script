@@ -304,7 +304,7 @@ function Get-StagedEntry {
     return $null
 }
 
-function Consume-SkipSentinel {
+function Test-SkipSentinel {
     # Invoke-SetupDownload's offline guard sets the flag before throwing; the
     # setup.ps1 step loop consumes it to skip the step and continue the run.
     if ($global:WindowsSetupOffline -and $global:WindowsSetupSkipStep) {
