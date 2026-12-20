@@ -65,6 +65,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 23 | `steps/powershell-modules.ps1` | PowerShell 7 modules (Terminal-Icons, 7Zip4Powershell, PSFzf, PSTree), latest from PSGallery; re-invoked under pwsh 7 when setup runs on 5.1; PSReadLine left to the copy bundled with pwsh | Per-user (`~\Documents\PowerShell\Modules`) | None |
 | 24 | `steps/chrome.ps1` | Chrome, latest stable (machine-wide enterprise MSI; version from the winget manifest, fixed per-arch MSI URL; Google Update keeps the browser current between runs) | Machine-wide (`Program Files\Google\Chrome`) | UAC |
 | 25 | `steps/brave.ps1` | Brave, latest stable (machine-wide standalone exe from GitHub releases via the winget manifest, `/silent /install`; a per-user copy is flagged and left untouched) | Machine-wide (`Program Files\BraveSoftware`) | UAC |
+| 26 | `steps/github-cli.ps1` | GitHub CLI (`gh`), latest release; `gh.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
 
 ## Tests
 

@@ -58,6 +58,7 @@ $steps = @(
     'steps\powershell-modules.ps1'
     'steps\chrome.ps1'
     'steps\brave.ps1'
+    'steps\github-cli.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
