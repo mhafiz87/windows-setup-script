@@ -44,7 +44,7 @@ Describe 'steps/cmake.ps1' {
         }
         Mock Get-Content { return $global:cmakeMarkerVersion }
         Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
-        Mock Expand-Archive { throw 'extract must not happen on the skip path' }
+        Mock Expand-SetupArchive { throw 'extract must not happen on the skip path' }
         Mock Move-Item { throw 'move must not happen on the skip path' }
         Mock Out-File { throw 'marker must not be rewritten on the skip path' }
         Mock Add-BinDirToUserPath { }  # never touch the real user PATH
@@ -55,7 +55,7 @@ Describe 'steps/cmake.ps1' {
         $log | Should -Match 'up to date'
         $log | Should -Match 'nothing to do'
         Should -Invoke Invoke-WebRequest -Exactly -Times 0
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0
     }
 
@@ -71,7 +71,7 @@ Describe 'steps/cmake.ps1' {
         Mock Move-Item { }
         # Create the archive root folder in the temp extract dir; Move-Item and
         # Out-File are mocked so the real ~\.local\cmake is never touched.
-        Mock Expand-Archive {
+        Mock Expand-SetupArchive {
             param($Path, $DestinationPath, $Force)
             New-Item -ItemType Directory -Path (Join-Path $DestinationPath 'cmake-4.5.1-windows-x86_64') -Force | Out-Null
         }
@@ -84,7 +84,7 @@ Describe 'steps/cmake.ps1' {
         $log | Should -Match 'Installed CMake 4\.5\.1'
         $log | Should -Match 'Resolved release: v4\.5\.1 \(cmake-4\.5\.1-windows-x86_64\.zip\)'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 1
+        Should -Invoke Expand-SetupArchive -Exactly -Times 1
         Should -Invoke Out-File -Exactly -Times 1
     }
 
@@ -99,7 +99,7 @@ Describe 'steps/cmake.ps1' {
         }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
-        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
         Mock Out-File { throw 'marker must not be written in download-only mode' }
         Mock Add-BinDirToUserPath { }
         try {
@@ -112,7 +112,7 @@ Describe 'steps/cmake.ps1' {
         # The log names the staged file (version-keyed), not the asset name.
         $log | Should -Match 'fetched cmake-4\.5\.1\.zip'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0
     }
 }

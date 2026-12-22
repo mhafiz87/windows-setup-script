@@ -59,7 +59,7 @@ Describe 'steps/uv.ps1' {
     It 'skips the update when uv is at the latest release' {
         Mock Invoke-RestMethod { Get-FakeUvReleaseResponse }
         Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
-        Mock Expand-Archive { throw 'extract must not happen on the skip path' }
+        Mock Expand-SetupArchive { throw 'extract must not happen on the skip path' }
         Mock Copy-Item { throw 'copy must not happen on the skip path' }
 
         & (Join-Path $PSScriptRoot '..\steps\uv.ps1')
@@ -69,20 +69,20 @@ Describe 'steps/uv.ps1' {
         $log | Should -Match 'Ensuring the latest Python'
         $global:uvPythonInstallCalls | Should -Be 1
         Should -Invoke Invoke-WebRequest -Exactly -Times 0
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Copy-Item -Exactly -Times 0
     }
 
     It 'upgrades uv and keeps the python delegation' {
         $global:uvInstalledVersion = '0.13.4'
-        # Hermetic: cache misses (download runs) but the Expand-Archive sources are found.
+        # Hermetic: cache misses (download runs) but the Expand-SetupArchive sources are found.
         Mock Test-Path { param([Parameter(Position=0)]$Path) $Path -like '*uv-extract*' }
         Mock Invoke-RestMethod { Get-FakeUvReleaseResponse }
         Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
         Mock Move-Item { }
         # Create the archive's binaries in the temp extract dir; Copy-Item is
         # mocked so the host's real .local\bin is never touched.
-        Mock Expand-Archive {
+        Mock Expand-SetupArchive {
             param($Path, $DestinationPath, $Force)
             # Regression: extraction must read the version-keyed cache file the
             # download wrote, not the bare asset name.
@@ -141,7 +141,7 @@ Describe 'steps/uv.ps1' {
         Mock Invoke-RestMethod { Get-FakeUvReleaseResponse }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
-        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
         Mock Copy-Item { throw 'copy must not happen in download-only mode' }
         Mock Add-BinDirToUserPath { }
         try {
@@ -154,7 +154,7 @@ Describe 'steps/uv.ps1' {
         # The python delegation and PATH update sit behind the download-only guard.
         $global:uvPythonInstallCalls | Should -Be 0
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Copy-Item -Exactly -Times 0
     }
 }

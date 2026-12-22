@@ -83,7 +83,7 @@ if ($releaseInfo) {
             $extractDir = Join-Path $env:TEMP ('cmake-extract-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
             try {
-                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                Expand-SetupArchive -Path $zipPath -DestinationPath $extractDir -RedownloadUrl $releaseInfo.DownloadUrl
                 $srcRoot = Join-Path $extractDir $rootName
                 if (-not (Test-Path $srcRoot)) { throw "Expected folder '$rootName' not found in $($releaseInfo.AssetName)" }
                 Install-SetupTree -SourceDir $srcRoot -Destination $cmakeRoot

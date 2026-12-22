@@ -32,7 +32,7 @@ Describe 'steps/basemind.ps1' {
 
     BeforeEach {
         $global:LASTEXITCODE = 0
-        # Exe state: $null = not installed; the Expand-Archive mock flips it to
+        # Exe state: $null = not installed; the Expand-SetupArchive mock flips it to
         # $basemindExeVersionAfterInstall to simulate the files landing.
         $global:basemindExeVersion = $null
         $global:basemindExeVersionAfterInstall = $null
@@ -66,7 +66,7 @@ Describe 'steps/basemind.ps1' {
         $global:basemindExeVersion = '0.34.0'
         Mock Invoke-RestMethod { Get-FakeBasemindRelease }
         Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
-        Mock Expand-Archive { throw 'extract must not happen on the skip path' }
+        Mock Expand-SetupArchive { throw 'extract must not happen on the skip path' }
 
         & (Join-Path $PSScriptRoot '..\steps\basemind.ps1')
 
@@ -74,7 +74,7 @@ Describe 'steps/basemind.ps1' {
         $log | Should -Match 'up to date'
         $log | Should -Match 'nothing to do'
         Should -Invoke Invoke-WebRequest -Exactly -Times 0
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         # PATH is still ensured on the skip path (the exe may predate it).
         Should -Invoke Add-BinDirToUserPath -Exactly -Times 1 -ParameterFilter { $BinDir -like '*\.local\basemind' }
     }
@@ -84,7 +84,7 @@ Describe 'steps/basemind.ps1' {
         Mock Invoke-RestMethod { Get-FakeBasemindRelease }
         Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
         Mock Move-Item { }
-        Mock Expand-Archive { $global:basemindExeVersion = $global:basemindExeVersionAfterInstall }
+        Mock Expand-SetupArchive { $global:basemindExeVersion = $global:basemindExeVersionAfterInstall }
 
         & (Join-Path $PSScriptRoot '..\steps\basemind.ps1')
 
@@ -94,7 +94,7 @@ Describe 'steps/basemind.ps1' {
         $log | Should -Match 'Installed basemind 0\.34\.0'
         $log | Should -Match 'basemind: 0\.34\.0'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 1
+        Should -Invoke Expand-SetupArchive -Exactly -Times 1
         Should -Invoke Add-BinDirToUserPath -Exactly -Times 1 -ParameterFilter { $BinDir -like '*\.local\basemind' }
     }
 
@@ -104,14 +104,14 @@ Describe 'steps/basemind.ps1' {
         Mock Invoke-RestMethod { Get-FakeBasemindRelease }
         Mock Invoke-WebRequest { }
         Mock Move-Item { }
-        Mock Expand-Archive { $global:basemindExeVersion = $global:basemindExeVersionAfterInstall }
+        Mock Expand-SetupArchive { $global:basemindExeVersion = $global:basemindExeVersionAfterInstall }
 
         & (Join-Path $PSScriptRoot '..\steps\basemind.ps1')
 
         $log = Get-Content $global:basemindStepLog -Raw
         $log | Should -Match 'older than 0\.34\.0 - upgrading'
         $log | Should -Match 'Installed basemind 0\.34\.0'
-        Should -Invoke Expand-Archive -Exactly -Times 1
+        Should -Invoke Expand-SetupArchive -Exactly -Times 1
     }
 
     It 'downloads the archive without extracting in download-only mode' {
@@ -119,7 +119,7 @@ Describe 'steps/basemind.ps1' {
         Mock Invoke-RestMethod { Get-FakeBasemindRelease }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
-        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
         Mock Add-BinDirToUserPath { throw 'PATH must not be touched in download-only mode' }
         try {
             & (Join-Path $PSScriptRoot '..\steps\basemind.ps1')
@@ -129,7 +129,7 @@ Describe 'steps/basemind.ps1' {
         $log = Get-Content $global:basemindStepLog -Raw
         $log | Should -Match 'download-only'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Add-BinDirToUserPath -Exactly -Times 0
     }
 
@@ -138,7 +138,7 @@ Describe 'steps/basemind.ps1' {
         Mock Invoke-RestMethod { Get-FakeBasemindRelease -Tag 'v0.35.0' }
         Mock Invoke-WebRequest { }
         Mock Move-Item { }
-        Mock Expand-Archive { $global:basemindExeVersion = $global:basemindExeVersionAfterInstall }
+        Mock Expand-SetupArchive { $global:basemindExeVersion = $global:basemindExeVersionAfterInstall }
 
         & (Join-Path $PSScriptRoot '..\steps\basemind.ps1')
 
@@ -174,7 +174,7 @@ Describe 'steps/basemind.ps1' {
         Mock Invoke-RestMethod { throw 'offline must not reach the network' }
         Mock Invoke-WebRequest { throw 'offline must not download' }
         Mock Move-Item { }
-        Mock Expand-Archive { $global:basemindExeVersion = '0.34.0' }
+        Mock Expand-SetupArchive { $global:basemindExeVersion = '0.34.0' }
         try {
             & (Join-Path $PSScriptRoot '..\steps\basemind.ps1')
         } finally {

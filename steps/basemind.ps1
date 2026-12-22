@@ -78,7 +78,7 @@ if ($releaseInfo) {
             $extractDir = Join-Path $env:TEMP ('basemind-extract-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
             try {
-                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                Expand-SetupArchive -Path $zipPath -DestinationPath $extractDir -RedownloadUrl $releaseInfo.DownloadUrl
                 if (-not (Test-Path (Join-Path $extractDir 'basemind.exe'))) {
                     throw "Expected basemind.exe not found in $($releaseInfo.AssetName)"
                 }

@@ -48,7 +48,7 @@ Describe 'steps/fnm.ps1' {
     It 'skips the update and profile changes when fnm is current and integrated' {
         Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
         Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
-        Mock Expand-Archive { throw 'extract must not happen on the skip path' }
+        Mock Expand-SetupArchive { throw 'extract must not happen on the skip path' }
         Mock Copy-Item { throw 'copy must not happen on the skip path' }
         Mock Out-File { throw 'profiles must not be modified when already integrated' }
         Mock Test-Path {
@@ -64,7 +64,7 @@ Describe 'steps/fnm.ps1' {
         ([regex]::Matches($log, 'Profile already integrated')).Count | Should -Be 2
         Should -Invoke Out-File -Exactly -Times 0
         Should -Invoke Invoke-WebRequest -Exactly -Times 0
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Copy-Item -Exactly -Times 0
     }
 
@@ -75,7 +75,7 @@ Describe 'steps/fnm.ps1' {
         Mock Move-Item { }
         # Create fnm.exe in the temp extract dir; Copy-Item is mocked so the
         # host's real .local\bin is never touched.
-        Mock Expand-Archive {
+        Mock Expand-SetupArchive {
             param($Path, $DestinationPath, $Force)
             # Regression: extraction must read the version-keyed cache file the
             # download wrote, not the bare asset name.
@@ -131,7 +131,7 @@ Describe 'steps/fnm.ps1' {
         Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
         Mock Invoke-WebRequest { }  # the download still happens
         Mock Move-Item { }
-        Mock Expand-Archive { throw 'extract must not happen in download-only mode' }
+        Mock Expand-SetupArchive { throw 'extract must not happen in download-only mode' }
         Mock Copy-Item { throw 'copy must not happen in download-only mode' }
         Mock Out-File { throw 'profiles must not be modified in download-only mode' }
         Mock Add-BinDirToUserPath { }
@@ -143,7 +143,7 @@ Describe 'steps/fnm.ps1' {
         $log = [System.IO.File]::ReadAllText($global:fnmStepLog)
         $log | Should -Match 'download-only'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
-        Should -Invoke Expand-Archive -Exactly -Times 0
+        Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0
     }
 }

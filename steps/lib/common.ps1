@@ -201,20 +201,27 @@ function Test-IsAdmin {
 
 function Add-BinDirToUserPath {
     param(
-        [Parameter(Mandatory)]
-        [string]$BinDir
+        [Parameter(Mandatory)][string]$BinDir,
+        # Registry seams for tests (same pattern as Sync-SessionPath's
+        # -MachinePath/-UserPath): the defaults read/write the real user PATH.
+        [string]$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User'),
+        [scriptblock]$SetUserPath = { param($Value) [Environment]::SetEnvironmentVariable('Path', $Value, 'User') }
     )
 
     # Per-user installers (uv, fnm) keep binaries here; keep it on PATH,
-    # persistently for future shells and in the current session.
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (($userPath -split ';') -notcontains $BinDir) {
-        $newPath = if ($userPath) { "$userPath;$BinDir" } else { $BinDir }
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-        Write-Log -Message "Added $BinDir to the user PATH."
+    # persistently for future shells and in the current session. Entries are
+    # compared without trailing separators, so '...\bin\' and '...\bin' count
+    # as the same directory instead of gaining a duplicate.
+    $canonical = $BinDir.TrimEnd('\', '/')
+    $storedEntries = @(($UserPath -split ';') | ForEach-Object { $_.TrimEnd('\', '/') } | Where-Object { $_ })
+    if ($storedEntries -notcontains $canonical) {
+        $newPath = if ($UserPath) { "$UserPath;$canonical" } else { $canonical }
+        & $SetUserPath $newPath
+        Write-Log -Message "Added $canonical to the user PATH."
     }
-    if (($env:Path -split ';') -notcontains $BinDir) {
-        $env:Path += ';' + $BinDir
+    $sessionEntries = @(($env:Path -split ';') | ForEach-Object { $_.TrimEnd('\', '/') } | Where-Object { $_ })
+    if ($sessionEntries -notcontains $canonical) {
+        $env:Path += ';' + $canonical
     }
 }
 
@@ -462,7 +469,23 @@ function Invoke-SetupDownload {
     for ($attempt = 1; $attempt -le $attempts; $attempt++) {
         Write-Log -Message "Downloading $leaf (attempt $attempt of $attempts)"
         try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partPath -TimeoutSec $TimeoutSec -PassThru
+            # -TimeoutSec bounds the wait for response headers in both shells.
+            # pwsh 7.4+ also caps the pause between body chunks
+            # (-OperationTimeoutSeconds), so a connection that accepts then
+            # stalls mid-download recovers via the retry below instead of
+            # hanging forever; 5.1's ReadWriteTimeout already does that.
+            $requestArgs = @{
+                UseBasicParsing = $true
+                Uri             = $Url
+                OutFile         = $partPath
+                TimeoutSec      = $TimeoutSec
+                PassThru        = $true
+            }
+            $pv = $PSVersionTable.PSVersion
+            if ($pv.Major -gt 7 -or ($pv.Major -eq 7 -and $pv.Minor -ge 4)) {
+                $requestArgs['OperationTimeoutSeconds'] = 60
+            }
+            $response = Invoke-WebRequest @requestArgs
 
             # pwsh 7 throws when a body ends early; 5.1 reports it as a complete
             # download, so compare the bytes against the length the server
@@ -491,20 +514,41 @@ function Invoke-SetupDownload {
 function Expand-SetupArchive {
     param(
         [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][string]$DestinationPath
+        [Parameter(Mandatory)][string]$DestinationPath,
+        # Optional self-heal: when extraction fails and this URL is given, the
+        # cached archive is deleted and re-downloaded once, then extracted
+        # again. Without it, a truncated or tampered cache file would fail
+        # every later run; a second failure throws.
+        [string]$RedownloadUrl
     )
 
-    # .zip is native to PowerShell. .7z (gyan.dev's full FFmpeg build) goes
-    # through the bsdtar that ships with Windows 11 (System32\tar.exe) and reads
-    # 7-Zip archives; the System32 path avoids picking up GNU tar from Git.
-    if ($Path -like '*.7z') {
+    # .7z (gyan.dev's full FFmpeg build) and .zip both go through the bsdtar
+    # that ships with Windows 11 (System32\tar.exe): far faster than
+    # Expand-Archive on big trees, and the System32 path avoids picking up
+    # GNU tar from Git. Expand-Archive is the fallback for a .zip tar cannot
+    # read; .7z has no fallback (only tar reads it).
+    $extractOnce = {
         New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
         & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $Path -C $DestinationPath
         if ($LASTEXITCODE -ne 0) {
-            throw "tar.exe failed to extract $Path (exit code $LASTEXITCODE)."
+            if ($Path -like '*.zip') {
+                Write-Log -Level WARN -Message "tar.exe failed on $Path (exit code $LASTEXITCODE) - falling back to Expand-Archive."
+                Expand-Archive -Path $Path -DestinationPath $DestinationPath -Force
+            } else {
+                throw "tar.exe failed to extract $Path (exit code $LASTEXITCODE)."
+            }
         }
-    } else {
-        Expand-Archive -Path $Path -DestinationPath $DestinationPath -Force
+    }
+
+    try {
+        & $extractOnce
+        return
+    } catch {
+        if (-not $RedownloadUrl) { throw }
+        Write-Log -Level WARN -Message "Cached archive '$(Split-Path $Path -Leaf)' failed to extract ($($_.Exception.Message)) - deleting and re-downloading once."
+        Remove-Item $Path -Force -ErrorAction SilentlyContinue
+        Invoke-SetupDownload -Url $RedownloadUrl -DestinationPath $Path
+        & $extractOnce
     }
 }
 
@@ -619,6 +663,7 @@ function Invoke-SetupRequest {
         [Parameter(Mandatory)][string]$Uri,
         [Parameter(Mandatory)][string]$Description,  # logged when an attempt fails
         [int]$TimeoutSec = 60,
+        [int]$MaxAttempts = 3,
         # Return the body verbatim as text. Invoke-RestMethod parses by content
         # type: gyan.dev's .ver file ('8.0') comes back as [double] on 5.1,
         # which stringifies to '8' and loses the version the caller needs.
@@ -628,8 +673,7 @@ function Invoke-SetupRequest {
     # Version lookups hit the same flaky hosts as the downloads, so they get the
     # same treatment: bounded attempts, then give up. -TimeoutSec keeps a socket
     # that accepts and then goes silent from stalling the run.
-    $attempts = 3
-    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
         # GitHub and gyan.dev reject pre-TLS 1.2; 5.1's default can lag on locked-down machines.
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         try {
@@ -640,9 +684,20 @@ function Invoke-SetupRequest {
             return Invoke-RestMethod -UseBasicParsing -Uri $Uri `
                 -Headers @{ 'User-Agent' = 'windows-setup-script' } -TimeoutSec $TimeoutSec
         } catch {
-            if ($attempt -eq $attempts) { throw }
-            Write-Log -Level WARN -Message "$Description attempt $attempt failed, retrying: $($_.Exception.Message)"
-            Start-Sleep -Seconds (5 * $attempt)
+            if ($attempt -eq $MaxAttempts) { throw }
+            # Honor a server-requested wait when the API says so (GitHub 403/429
+            # rate limits carry Retry-After; the header reads the same in both
+            # shells). Capped so a bogus value cannot stall the run.
+            $waitSeconds = 5 * $attempt
+            $retryAfter = $null
+            try {
+                $retryAfter = [int]"$($_.Exception.Response.Headers['Retry-After'])"
+            } catch {
+                $retryAfter = $null
+            }
+            if ($retryAfter -gt 0) { $waitSeconds = [math]::Min($retryAfter, 120) }
+            Write-Log -Level WARN -Message "$Description attempt $attempt failed, retrying in $waitSeconds s: $($_.Exception.Message)"
+            Start-Sleep -Seconds $waitSeconds
         }
     }
 }
@@ -675,6 +730,31 @@ function Get-NewestReleaseAsset {
         # README's offline contract), not a dead run.
         $global:WindowsSetupSkipStep = $true
         return $null
+    }
+
+    # Fast path: releases/latest is the newest non-prerelease, non-draft
+    # release, so one small call replaces the 30-release scan. When its assets
+    # don't match (e.g. PowerShell's MSIX-only releases) or the call fails,
+    # fall back to the scan, which stays the authoritative answer. The shape
+    # guard keeps array-shaped responses (mocks, unexpected payloads) on the
+    # scan path; the single attempt avoids paying the backoff twice when the
+    # API is down (the scan retries properly).
+    try {
+        $latest = Invoke-SetupRequest -Uri "https://api.github.com/repos/$Repo/releases/latest" `
+            -Description "GitHub latest-release lookup ($Repo)" -MaxAttempts 1
+        if ($latest -isnot [array]) {
+            $candidate = $latest.assets | Where-Object { $_.name -match $AssetPattern } | Select-Object -First 1
+            if ($candidate) {
+                Register-StagedEntry -Key $Repo -Tag $latest.tag_name -AssetName $candidate.name -Url $candidate.browser_download_url
+                return [pscustomobject]@{
+                    TagName     = $latest.tag_name
+                    AssetName   = $candidate.name
+                    DownloadUrl = $candidate.browser_download_url
+                }
+            }
+        }
+    } catch {
+        Write-Log -Level WARN -Message "Fast-path latest-release lookup failed for $Repo - falling back to the release scan: $($_.Exception.Message)"
     }
 
     $releases = Invoke-SetupRequest `
@@ -828,7 +908,7 @@ function Install-SetupReleaseExe {
                 $extractDir = Join-Path $env:TEMP ('exe-extract-' + [guid]::NewGuid().ToString('N'))
                 New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
                 try {
-                    Expand-SetupArchive -Path $downloadPath -DestinationPath $extractDir
+                    Expand-SetupArchive -Path $downloadPath -DestinationPath $extractDir -RedownloadUrl $releaseInfo.DownloadUrl
                     # bat and ripgrep nest the exe in a versioned folder while fzf
                     # puts it at the archive root, so search instead of deriving
                     # the path from the asset name.

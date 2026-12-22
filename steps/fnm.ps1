@@ -78,7 +78,7 @@ if ($releaseInfo) {
             $extractDir = Join-Path $env:TEMP ('fnm-extract-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
             try {
-                Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+                Expand-SetupArchive -Path $zipPath -DestinationPath $extractDir -RedownloadUrl $releaseInfo.DownloadUrl
                 New-Item -ItemType Directory -Path $binDir -Force | Out-Null
                 $src = Join-Path $extractDir 'fnm.exe'
                 if (-not (Test-Path $src)) { throw "fnm.exe not found in $($releaseInfo.AssetName)" }

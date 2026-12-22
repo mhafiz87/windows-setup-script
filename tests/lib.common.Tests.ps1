@@ -1,5 +1,16 @@
 # Pester tests for steps/lib/common.ps1 helpers.
 
+# Stands in for the exception shape both shells expose on rate limits:
+# Exception.Response.Headers['Retry-After'] (WebException in 5.1,
+# HttpResponseException in 7).
+class RateLimitException : System.Exception {
+    [object]$Response
+
+    # The explicit constructor is required: PowerShell classes do not inherit
+    # base-class constructors, so ::new('msg') would fail without it.
+    RateLimitException([string]$message) : base($message) { }
+}
+
 Describe 'steps/lib/common.ps1' {
     BeforeAll {
         . (Join-Path $PSScriptRoot '..\steps\lib\common.ps1')
@@ -444,6 +455,21 @@ Describe 'steps/lib/common.ps1' {
 
             Should -Invoke Move-Item -Exactly -Times 1 -ParameterFilter { $Destination -like '*\tool.zip' }
         }
+
+        It 'caps the inter-chunk stall on PowerShell 7.4+' -Skip:($PSVersionTable.PSVersion -lt [version]'7.4') {
+            # A connection that accepts then stalls mid-download would hang the
+            # run forever on pwsh 7 without it; 5.1 relies on ReadWriteTimeout,
+            # where the parameter does not exist.
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-optimeout.log'
+            Mock Test-Path { return $false }  # nothing cached
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Invoke-WebRequest { }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/x.zip' -DestinationPath (Join-Path $TestDrive 'x.zip')
+
+            Should -Invoke Invoke-WebRequest -ParameterFilter { $OperationTimeoutSeconds -eq 60 }
+        }
     }
 
     Describe 'Get-SetupCacheLeaf' {
@@ -534,10 +560,72 @@ Describe 'steps/lib/common.ps1' {
     }
 
     Describe 'Expand-SetupArchive' {
-        It 'extracts .zip through Expand-Archive' {
-            Mock Expand-Archive { }
-            Expand-SetupArchive -Path (Join-Path $TestDrive 'x.zip') -DestinationPath $TestDrive
+        It 'extracts a real .zip with the system tar' {
+            # tar is the primary engine for both formats now; pin it end to
+            # end with a real archive rather than a mock.
+            $src = Join-Path $TestDrive 'zipsrc'
+            New-Item -ItemType Directory -Path (Join-Path $src 'inner') -Force | Out-Null
+            'payload' | Set-Content -Path (Join-Path $src 'inner\file.txt') -Encoding ascii
+            $zip = Join-Path $TestDrive 'real.zip'
+            Compress-Archive -Path (Join-Path $src 'inner') -DestinationPath $zip
+            $dest = Join-Path $TestDrive 'zipdest'
+
+            Expand-SetupArchive -Path $zip -DestinationPath $dest
+
+            Test-Path (Join-Path $dest 'inner\file.txt') | Should -BeTrue
+            (Get-Content -Path (Join-Path $dest 'inner\file.txt') -Raw).Trim() | Should -Be 'payload'
+        }
+
+        It 'falls back to Expand-Archive when tar cannot read a .zip' {
+            Mock Expand-Archive {
+                param($Path, $DestinationPath, $Force)
+                'fallback' | Set-Content -Path (Join-Path $DestinationPath 'via-fallback.txt') -Encoding ascii
+            }
+            $dest = Join-Path $TestDrive 'fallbackdest'
+
+            # A missing file makes tar fail; the zip branch must fall back.
+            Expand-SetupArchive -Path (Join-Path $TestDrive 'missing.zip') -DestinationPath $dest
+
             Should -Invoke Expand-Archive -Exactly -Times 1
+            Test-Path (Join-Path $dest 'via-fallback.txt') | Should -BeTrue
+        }
+
+        It 'throws for a .7z tar cannot read (no fallback exists)' {
+            Mock Expand-Archive { throw 'the 7z path must not fall back to Expand-Archive' }
+            { Expand-SetupArchive -Path (Join-Path $TestDrive 'missing.7z') -DestinationPath $TestDrive } |
+                Should -Throw '*tar.exe*'
+        }
+
+        It 'deletes and re-downloads a corrupt cache when given -RedownloadUrl' {
+            $bad = Join-Path $TestDrive 'corrupt.zip'
+            'not a zip' | Set-Content -Path $bad -Encoding ascii
+            # Stand-in for the re-download: a real zip lands at the cache path.
+            $src = Join-Path $TestDrive 'healsrc'
+            New-Item -ItemType Directory -Path $src -Force | Out-Null
+            'healed' | Set-Content -Path (Join-Path $src 'healed.txt') -Encoding ascii
+            $global:goodArchive = Join-Path $TestDrive 'good.zip'
+            Compress-Archive -Path (Join-Path $src 'healed.txt') -DestinationPath $global:goodArchive
+            Mock Invoke-SetupDownload {
+                param($Url, $DestinationPath)
+                Copy-Item -Path $global:goodArchive -Destination $DestinationPath -Force
+            }
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'heal.log'
+            $dest = Join-Path $TestDrive 'healdest'
+
+            Expand-SetupArchive -Path $bad -DestinationPath $dest -RedownloadUrl 'https://example.invalid/tool.zip'
+
+            Test-Path (Join-Path $dest 'healed.txt') | Should -BeTrue
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'failed to extract'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+        }
+
+        It 'throws without re-downloading when no -RedownloadUrl is given' {
+            $bad = Join-Path $TestDrive 'corrupt2.zip'
+            'not a zip' | Set-Content -Path $bad -Encoding ascii
+            Mock Invoke-SetupDownload { throw 'no re-download without a URL' }
+
+            { Expand-SetupArchive -Path $bad -DestinationPath $TestDrive } | Should -Throw
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 0
         }
     }
 
@@ -613,6 +701,49 @@ Describe 'steps/lib/common.ps1' {
             { Invoke-SetupRequest -Uri 'https://example.invalid/x' -Description 'test lookup' } | Should -Throw
             Should -Invoke Invoke-RestMethod -Exactly -Times 3
         }
+
+        It 'waits the server-requested Retry-After when rate limited' {
+            # GitHub 403/429 responses carry Retry-After; retrying sooner just
+            # burns attempts. The header reads the same in both shells.
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'request-retryafter.log'
+            $global:sleptSeconds = @()
+            Mock Start-Sleep { param($Seconds) $global:sleptSeconds += $Seconds }
+            $global:requestAttempts = 0
+            Mock Invoke-RestMethod {
+                $global:requestAttempts++
+                if ($global:requestAttempts -eq 1) {
+                    $ex = [RateLimitException]::new('API rate limited')
+                    $ex.Response = [pscustomobject]@{ Headers = @{ 'Retry-After' = '30' } }
+                    throw $ex
+                }
+                return 'ok'
+            }
+
+            Invoke-SetupRequest -Uri 'https://example.invalid/x' -Description 'test lookup' | Should -Be 'ok'
+
+            Should -Invoke Invoke-RestMethod -Exactly -Times 2
+            $global:sleptSeconds[0] | Should -Be 30
+        }
+
+        It 'caps a large Retry-After so it cannot stall the run' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'request-retryafter-cap.log'
+            $global:sleptSeconds = @()
+            Mock Start-Sleep { param($Seconds) $global:sleptSeconds += $Seconds }
+            $global:requestAttempts = 0
+            Mock Invoke-RestMethod {
+                $global:requestAttempts++
+                if ($global:requestAttempts -eq 1) {
+                    $ex = [RateLimitException]::new('API rate limited')
+                    $ex.Response = [pscustomobject]@{ Headers = @{ 'Retry-After' = '9999' } }
+                    throw $ex
+                }
+                return 'ok'
+            }
+
+            Invoke-SetupRequest -Uri 'https://example.invalid/x' -Description 'test lookup' | Should -Be 'ok'
+
+            $global:sleptSeconds[0] | Should -Be 120  # capped
+        }
     }
 
     Describe 'Get-NewestReleaseAsset' {
@@ -677,6 +808,69 @@ Describe 'steps/lib/common.ps1' {
             $entry.assetName | Should -Be 'Fake-2.0.0-64-bit.exe'
             $entry.url | Should -Be 'https://example.invalid/2'
             $global:WindowsSetupStagedIndex = $null  # do not leak into siblings
+        }
+
+        It 'uses the releases/latest fast path when its asset matches' {
+            $global:WindowsSetupStagedIndex = $null
+            Mock Invoke-RestMethod {
+                param($Uri)
+                if ($Uri -like '*/releases/latest') {
+                    return [pscustomobject]@{
+                        tag_name   = 'v2.0.0'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{ name = 'Fake-2.0.0-64-bit.exe'; browser_download_url = 'https://example.invalid/2' }
+                        )
+                    }
+                }
+                throw 'the 30-release scan must not run when the fast path matches'
+            }
+
+            $result = Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$'
+            $result.TagName | Should -Be 'v2.0.0'
+            $result.AssetName | Should -Be 'Fake-2.0.0-64-bit.exe'
+            Should -Invoke Invoke-RestMethod -Exactly -Times 1
+            (Get-StagedEntry -Key 'fake/repo').tag | Should -Be 'v2.0.0'
+            $global:WindowsSetupStagedIndex = $null
+        }
+
+        It 'falls back to the scan when the latest release has no matching asset' {
+            Mock Invoke-RestMethod {
+                param($Uri)
+                if ($Uri -like '*/releases/latest') {
+                    return [pscustomobject]@{
+                        tag_name   = 'v9.9.9'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{ name = 'Fake-9.9.9.msi'; browser_download_url = 'https://example.invalid/9' }
+                        )
+                    }
+                }
+                return (Get-FakeReleaseResponse)
+            }
+
+            # The scan stays authoritative: newest stable with a matching asset.
+            $result = Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$'
+            $result.TagName | Should -Be 'v2.0.0'
+            Should -Invoke Invoke-RestMethod -Exactly -Times 2
+        }
+
+        It 'falls back to the scan when the fast-path lookup fails' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'release-fastpath-fail.log'
+            Mock Start-Sleep { }
+            $global:fastPathAttempts = 0
+            Mock Invoke-RestMethod {
+                $global:fastPathAttempts++
+                if ($global:fastPathAttempts -eq 1) { throw 'latest endpoint down' }
+                return (Get-FakeReleaseResponse)
+            }
+
+            $result = Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$'
+            $result.TagName | Should -Be 'v2.0.0'
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Fast-path latest-release lookup failed'
+            Should -Invoke Invoke-RestMethod -Exactly -Times 2
         }
 
         It 'offline mode serves the staged release without touching the network' {
@@ -1430,6 +1624,43 @@ Describe 'steps/lib/common.ps1' {
             $env:Path = 'C:\Machine;C:\User;C:\Session\Only'
             Sync-SessionPath -MachinePath 'C:\Machine' -UserPath 'C:\User'
             $env:Path | Should -Be 'C:\Machine;C:\User;C:\Session\Only'
+        }
+    }
+
+    Describe 'Add-BinDirToUserPath' {
+        BeforeAll {
+            $script:origSessionPath = $env:Path
+        }
+        AfterAll {
+            $env:Path = $script:origSessionPath
+        }
+        BeforeEach {
+            $env:Path = 'C:\Session\Only'
+            $global:pathWritten = $null
+        }
+
+        It 'adds the dir to the stored user PATH and the session' {
+            Add-BinDirToUserPath -BinDir 'C:\Users\x\.local\bin' -UserPath 'C:\Other' `
+                -SetUserPath { param($Value) $global:pathWritten = $Value }
+            $global:pathWritten | Should -Be 'C:\Other;C:\Users\x\.local\bin'
+            $env:Path | Should -Be 'C:\Session\Only;C:\Users\x\.local\bin'
+        }
+
+        It 'does not write when the stored entry differs only by a trailing separator' {
+            # '...\bin\' and '...\bin' are the same directory; appending again
+            # would duplicate the entry.
+            Add-BinDirToUserPath -BinDir 'C:\Users\x\.local\bin' -UserPath 'C:\Users\x\.local\bin\' `
+                -SetUserPath { param($Value) $global:pathWritten = $Value }
+            $global:pathWritten | Should -BeNull
+            $env:Path | Should -Be 'C:\Session\Only;C:\Users\x\.local\bin'
+        }
+
+        It 'does not duplicate when the session PATH already has it' {
+            $env:Path = 'C:\Users\x\.local\bin;C:\Session\Only'
+            Add-BinDirToUserPath -BinDir 'C:\Users\x\.local\bin' -UserPath 'C:\Other' `
+                -SetUserPath { param($Value) $global:pathWritten = $Value }
+            $global:pathWritten | Should -Be 'C:\Other;C:\Users\x\.local\bin'
+            ([regex]::Matches($env:Path, [regex]::Escape('C:\Users\x\.local\bin'))).Count | Should -Be 1
         }
     }
 }

@@ -92,7 +92,7 @@ if ($latestVersion) {
             $extractDir = Join-Path $env:TEMP ('ffmpeg-extract-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
             try {
-                Expand-SetupArchive -Path $archivePath -DestinationPath $extractDir
+                Expand-SetupArchive -Path $archivePath -DestinationPath $extractDir -RedownloadUrl $archiveUrl
                 # Find the tree that holds bin\ffmpeg.exe; the root folder is
                 # versioned (e.g. ffmpeg-9.1-full_build) while the asset name
                 # is fixed, so it cannot be derived from the download.
