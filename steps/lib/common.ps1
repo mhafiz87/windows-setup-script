@@ -41,7 +41,9 @@ function Write-Log {
         default { 'Gray' }
     }
     Write-Host $line -ForegroundColor $color
-    Add-Content -Path $global:WindowsSetupLogPath -Value $line -Encoding ASCII
+    # UTF-8 so non-ASCII paths (usernames with diacritics) survive the trace;
+    # 5.1 writes a BOM when the file is created, and readers detect it.
+    Add-Content -Path $global:WindowsSetupLogPath -Value $line -Encoding UTF8
 }
 
 function Read-Setting {
@@ -237,15 +239,20 @@ function Sync-SessionPath {
 function Get-InstalledVersion {
     param(
         [Parameter(Mandatory)]
-        [string]$NamePattern
+        [string]$NamePattern,
+        # Per-user installers (Obsidian) pass this so a stale machine-wide
+        # entry cannot shadow the per-user one; the default scans machine
+        # hives first, which suits machine-wide installers.
+        [switch]$UserFirst
     )
 
     # Uninstall entries live in the 64-bit, 32-bit, and per-user hives.
-    $keyPaths = @(
+    $machineKeyPaths = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     )
+    $userKeyPaths = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    $keyPaths = if ($UserFirst) { $userKeyPaths + $machineKeyPaths } else { $machineKeyPaths + $userKeyPaths }
     $entry = Get-ItemProperty $keyPaths -ErrorAction SilentlyContinue |
         Where-Object { $_.DisplayName -match $NamePattern } |
         Select-Object -First 1
@@ -380,7 +387,11 @@ function Clear-SetupCache {
 
     foreach ($filter in $filters) {
         Get-ChildItem -Path $SetupDir -Filter $filter -File -ErrorAction SilentlyContinue | ForEach-Object {
-            $fileVersion = Get-SetupVersion -Text $_.Name
+            # Parse the version from the name without its extension: a
+            # digit-leading extension ('.7z') would otherwise read as a phantom
+            # version segment ('ffmpeg-release-full-8.0.7z' -> 8.0.7, not 8.0)
+            # and a stale file could survive pruning against a later release.
+            $fileVersion = Get-SetupVersion -Text ([IO.Path]::GetFileNameWithoutExtension($_.Name))
             if ($fileVersion -and $fileVersion -lt $keepVersion) {
                 Remove-Item $_.FullName -Force
                 Write-Log -Message "Pruned stale cached installer: $($_.Name) ($fileVersion < $keepVersion)"
@@ -390,8 +401,9 @@ function Clear-SetupCache {
 }
 
 function Test-SkipSentinel {
-    # Invoke-SetupDownload's offline guard sets the flag before throwing; the
-    # setup.ps1 step loop consumes it to skip the step and continue the run.
+    # The offline guards (Invoke-SetupDownload, Get-NewestReleaseAsset) set the
+    # flag before the step's throw; the setup.ps1 step loop consumes it to skip
+    # the step and continue the run.
     if ($global:WindowsSetupOffline -and $global:WindowsSetupSkipStep) {
         $global:WindowsSetupSkipStep = $false
         return $true
@@ -418,20 +430,15 @@ function Invoke-SetupDownload {
     param(
         [Parameter(Mandatory)][string]$Url,
         [Parameter(Mandatory)][string]$DestinationPath,
-        [int]$TimeoutSec = 120,
-        # When set, the cache leaf is version-keyed via Get-SetupCacheLeaf:
-        # an asset name without the version would otherwise be reused by every
-        # later run, installing the same old bytes forever.
-        [string]$VersionKey
+        [int]$TimeoutSec = 120
     )
 
-    # Cache by filename (which embeds the version); .part keeps the final name
-    # reserved for complete files only.
+    # Cache by filename: the file lands exactly at DestinationPath, so the
+    # caller's own path stays valid for the extraction that follows. Callers
+    # that need a version in the name resolve it first with Get-SetupCacheLeaf
+    # (asset names for uv/fnm/jq/opencode carry none). .part keeps the final
+    # name reserved for complete files only.
     $leaf = Split-Path $DestinationPath -Leaf
-    $leaf = Get-SetupCacheLeaf -Leaf $leaf -VersionKey $VersionKey
-    if ($leaf -ne (Split-Path $DestinationPath -Leaf)) {
-        $DestinationPath = Join-Path (Split-Path $DestinationPath -Parent) $leaf
-    }
     if (Test-Path $DestinationPath) {
         Write-Log -Message "Using cached installer: $leaf"
         return
@@ -663,6 +670,10 @@ function Get-NewestReleaseAsset {
             }
         }
         Write-Log -Level WARN -Message "offline: no staged release recorded for $Repo."
+        # Nothing can be installed from: arm the skip sentinel so the callers'
+        # 'Cannot proceed' throws reach setup.ps1's loop as WARN + skip (the
+        # README's offline contract), not a dead run.
+        $global:WindowsSetupSkipStep = $true
         return $null
     }
 
@@ -803,14 +814,14 @@ function Install-SetupReleaseExe {
             Write-Log -Message "$CommandName $installed is older than $latestVersion - upgrading."
         }
 
-        # Cache by version. jq's asset names carry no version, and an unversioned
-        # cache entry would be reused by every later run.
-        $downloadPath = Join-Path $setupDir $releaseInfo.AssetName
-        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $downloadPath -VersionKey $tagVersion
+        # Cache by version. jq/opencode asset names carry no version, so the
+        # leaf gets a version prefix; resolving it here keeps the extraction
+        # and copy below reading the exact file the download writes.
+        $downloadPath = Join-Path $setupDir (Get-SetupCacheLeaf -Leaf $releaseInfo.AssetName -VersionKey $tagVersion)
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $downloadPath
 
         if ($global:WindowsSetupDownloadOnly) {
-            $cachedLeaf = Get-SetupCacheLeaf -Leaf (Split-Path $downloadPath -Leaf) -VersionKey $tagVersion
-            Write-Log -Message "download-only: fetched $cachedLeaf, not extracting."
+            Write-Log -Message "download-only: fetched $(Split-Path $downloadPath -Leaf), not extracting."
         } else {
             New-Item -ItemType Directory -Path $binDir -Force | Out-Null
             if ($releaseInfo.AssetName -like '*.zip') {

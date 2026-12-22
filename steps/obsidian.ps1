@@ -24,8 +24,9 @@ $exeCandidates = @(
 
 function Get-ObsidianVersion {
     # The uninstall entry is location-independent; the exe version covers an
-    # entry whose DisplayVersion is missing.
-    $version = Get-InstalledVersion -NamePattern '^Obsidian'
+    # entry whose DisplayVersion is missing. -UserFirst: a stale machine-wide
+    # entry must not shadow the per-user install this step maintains.
+    $version = Get-InstalledVersion -NamePattern '^Obsidian' -UserFirst
     if ($version) { return $version }
     foreach ($candidate in $exeCandidates) {
         $fileVersion = Get-SetupFileVersion -Path $candidate

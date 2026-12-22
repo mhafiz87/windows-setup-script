@@ -84,6 +84,9 @@ Describe 'steps/uv.ps1' {
         # mocked so the host's real .local\bin is never touched.
         Mock Expand-Archive {
             param($Path, $DestinationPath, $Force)
+            # Regression: extraction must read the version-keyed cache file the
+            # download wrote, not the bare asset name.
+            if ($Path -notlike '*0.13.13-uv-*-pc-windows-msvc.zip') { throw "wrong extraction source: $Path" }
             foreach ($exe in 'uv.exe', 'uvx.exe', 'uvw.exe') {
                 New-Item -ItemType File -Path (Join-Path $DestinationPath $exe) -Force | Out-Null
             }
@@ -94,11 +97,40 @@ Describe 'steps/uv.ps1' {
 
         $log = Get-Content $global:uvStepLog -Raw
         $log | Should -Match 'upgrading'
-        # The asset name carries no version; the cache leaf must (B2 regression).
+        # The asset name carries no version; the cache leaf must.
         $log | Should -Match 'Downloading 0\.13\.13-uv-.*-pc-windows-msvc\.zip'
         $log | Should -Match 'Installed uv\.exe'
         $global:uvPythonInstallCalls | Should -Be 1
         Should -Invoke Copy-Item -Exactly -Times 3
+    }
+
+    It 'skips the python delegation when offline' {
+        # uv resolves 'latest' over the network, so an offline run keeps the
+        # current Python default instead of failing the run (the nodejs and
+        # powershell-modules steps take the same stance).
+        $global:WindowsSetupOffline = $true
+        $global:WindowsSetupStagedIndex = [ordered]@{
+            'astral-sh/uv' = [pscustomobject]@{
+                key = 'astral-sh/uv'; tag = '0.13.13'
+                assetName = 'uv-x86_64-pc-windows-msvc.zip'
+                url = 'https://example.invalid/uv64'
+            }
+        }
+        $global:WindowsSetupSkipStep = $false
+        Mock Invoke-RestMethod { throw 'offline must not hit the API' }
+        Mock Invoke-WebRequest { throw 'offline must not download' }
+        Mock Add-BinDirToUserPath { }  # never touch the real user PATH
+        try {
+            & (Join-Path $PSScriptRoot '..\steps\uv.ps1')
+        } finally {
+            $global:WindowsSetupOffline = $false
+            $global:WindowsSetupStagedIndex = $null
+            $global:WindowsSetupSkipStep = $false
+        }
+        $log = Get-Content $global:uvStepLog -Raw
+        $log | Should -Match 'offline'
+        $global:uvPythonInstallCalls | Should -Be 0
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
     }
 
     It 'downloads the archive without extracting in download-only mode' {

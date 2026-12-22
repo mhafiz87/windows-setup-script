@@ -109,6 +109,8 @@ Describe 'steps/cmake.ps1' {
         }
         $log = [System.IO.File]::ReadAllText($global:cmakeStepLog)
         $log | Should -Match 'download-only'
+        # The log names the staged file (version-keyed), not the asset name.
+        $log | Should -Match 'fetched cmake-4\.5\.1\.zip'
         Should -Invoke Invoke-WebRequest -Exactly -Times 1
         Should -Invoke Expand-Archive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0

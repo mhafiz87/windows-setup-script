@@ -120,6 +120,10 @@ Read-StagedIndex
 try {
     foreach ($step in $steps) {
         $appName = [IO.Path]::GetFileNameWithoutExtension($step)
+        # Clear any stale sentinel so a later real error is never mistaken for it.
+        # Before the exclusion check: an excluded step must not leave an earlier
+        # step's sentinel armed for the next step that does run.
+        $global:WindowsSetupSkipStep = $false
         if ($excluded -contains $appName) {
             Write-Log -Message "Excluded: $appName - skipping $step"
             continue
@@ -133,8 +137,6 @@ try {
         $pathBefore = $env:Path
         Sync-SessionPath
         if ($env:Path -ne $pathBefore) { Write-Log -Message 'Session PATH updated from the registry.' }
-        # Clear any stale sentinel so a later real error is never mistaken for it.
-        $global:WindowsSetupSkipStep = $false
         try {
             & $path
         } catch {

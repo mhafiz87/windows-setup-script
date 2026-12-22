@@ -76,7 +76,7 @@ if ($releaseInfo) {
         Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
 
         if ($global:WindowsSetupDownloadOnly) {
-            Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
+            Write-Log -Message "download-only: fetched $(Split-Path $zipPath -Leaf), not extracting."
         } else {
             # Extract the full tree; the archive root folder matches the asset name.
             $rootName = [System.IO.Path]::GetFileNameWithoutExtension($releaseInfo.AssetName)

@@ -15,6 +15,9 @@ Describe 'steps/fnm.ps1' {
             return ''
         }
 
+        # The profile-append test redirects the install root; snapshot it.
+        $script:origUserProfile = $env:USERPROFILE
+
         function Get-FakeFnmReleaseResponse {
             @(
                 [pscustomobject]@{
@@ -32,6 +35,7 @@ Describe 'steps/fnm.ps1' {
 
     AfterAll {
         Remove-Item Function:global:fnm -ErrorAction SilentlyContinue
+        $env:USERPROFILE = $script:origUserProfile
     }
 
     BeforeEach {
@@ -73,6 +77,9 @@ Describe 'steps/fnm.ps1' {
         # host's real .local\bin is never touched.
         Mock Expand-Archive {
             param($Path, $DestinationPath, $Force)
+            # Regression: extraction must read the version-keyed cache file the
+            # download wrote, not the bare asset name.
+            if ($Path -notlike '*1.39.0-fnm-windows.zip') { throw "wrong extraction source: $Path" }
             New-Item -ItemType File -Path (Join-Path $DestinationPath 'fnm.exe') -Force | Out-Null
         }
         Mock Copy-Item { }
@@ -87,12 +94,33 @@ Describe 'steps/fnm.ps1' {
 
         $log = [System.IO.File]::ReadAllText($global:fnmStepLog)
         $log | Should -Match 'upgrading'
-        # The asset name carries no version; the cache leaf must (B2 regression).
+        # The asset name carries no version; the cache leaf must.
         $log | Should -Match 'Downloading 1\.39\.0-fnm-windows\.zip'
         $log | Should -Match 'Installed fnm\.exe'
         ([regex]::Matches($log, 'Added fnm env to profile')).Count | Should -Be 2
         Should -Invoke Copy-Item -Exactly -Times 1
         Should -Invoke Out-File -Exactly -Times 2
+    }
+
+    It 'appends the profile block on a fresh line when the profile lacks a trailing newline' {
+        # Regression: a profile whose last line has no newline would otherwise
+        # glue the header onto it ('Import-Module X# fnm ...'), breaking it.
+        # fake-home keeps the real profiles and .local\bin untouched.
+        $env:USERPROFILE = Join-Path $TestDrive 'fnm-home'
+        $profilePath = Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1'
+        New-Item -ItemType Directory -Path (Split-Path $profilePath -Parent) -Force | Out-Null
+        'Import-Module PSFzf' | Set-Content -Path $profilePath -NoNewline -Encoding ascii
+
+        # fnm is current (1.39.0): the profile integration runs regardless.
+        Mock Invoke-RestMethod { Get-FakeFnmReleaseResponse }
+        Mock Invoke-WebRequest { throw 'no download on the up-to-date path' }
+        Mock Add-BinDirToUserPath { }  # never touch the real user PATH
+
+        & (Join-Path $PSScriptRoot '..\steps\fnm.ps1')
+
+        $lines = @(Get-Content $profilePath)
+        $lines[0] | Should -Be 'Import-Module PSFzf'  # the original line is intact
+        $lines | Should -Contain 'fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression'
     }
 
     It 'downloads the archive without extracting in download-only mode' {

@@ -38,6 +38,12 @@ try {
     throw
 }
 if (-not $releaseInfo) {
+    if ($installed) {
+        # A working pwsh must not hard-fail because the scan found no MSI -
+        # e.g. a future where every recent release ships MSIX only.
+        Write-Log -Level WARN -Message "No PowerShell $arch MSI in the 30 most recent releases - keeping installed pwsh $installed."
+        return
+    }
     throw "No stable PowerShell release with a win-$arch MSI in the 30 most recent releases."
 }
 
@@ -111,9 +117,15 @@ if ($addToPath) {
     Sync-SessionPath
 }
 if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
-    throw 'Install reported success but pwsh is not on PATH.'
+    if ($addToPath) {
+        throw 'Install reported success but pwsh is not on PATH.'
+    }
+    # The user declined the PATH option; steps that need pwsh later
+    # (powershell-modules) will say so themselves.
+    Write-Log -Level WARN -Message 'pwsh is not on PATH (the Add-to-PATH option was declined) - later steps that need it will skip or fail.'
+} else {
+    Write-Log -Message "Installed: $(& pwsh --version)"
 }
-Write-Log -Message "Installed: $(& pwsh --version)"
 if ($proc.ExitCode -eq 3010) {
     Write-Log -Level WARN -Message 'A restart is required to finish the install.'
 }

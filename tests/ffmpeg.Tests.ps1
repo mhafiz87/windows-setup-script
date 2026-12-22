@@ -164,6 +164,8 @@ Describe 'steps/ffmpeg.ps1' {
         }
         $log = [System.IO.File]::ReadAllText($global:ffmpegStepLog)
         $log | Should -Match 'download-only'
+        # The log names the staged file (version-keyed), not the fixed asset name.
+        $log | Should -Match 'fetched ffmpeg-release-full-9\.1\.7z'
         Should -Invoke Invoke-WebRequest -Exactly -Times 2  # .ver lookup + download
         Should -Invoke Expand-SetupArchive -Exactly -Times 0
         Should -Invoke Out-File -Exactly -Times 0

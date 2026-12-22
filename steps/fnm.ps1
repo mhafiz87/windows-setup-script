@@ -66,10 +66,11 @@ if ($releaseInfo) {
             Write-Log -Message "fnm $installed is older than $latestVersion - upgrading."
         }
 
-        # The asset name carries no version; key the cache by version so a new
-        # release is a cache miss instead of a reuse of the old zip.
-        $zipPath = Join-Path $setupDir $releaseInfo.AssetName
-        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath -VersionKey $latestVersion.ToString()
+        # The asset name carries no version; key the cache by version. The leaf
+        # is resolved here so the extraction below reads the exact file the
+        # download writes.
+        $zipPath = Join-Path $setupDir (Get-SetupCacheLeaf -Leaf $releaseInfo.AssetName -VersionKey $latestVersion.ToString())
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
 
         if ($global:WindowsSetupDownloadOnly) {
             Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
@@ -115,7 +116,11 @@ foreach ($profilePath in $profilePaths) {
         Write-Log -Message "Profile already integrated: $profilePath"
         continue
     }
-    "# fnm (added by windows-setup)`n$fnmEnvLine" | Out-File -FilePath $profilePath -Append -Encoding ascii
+    # A profile whose last line lacks a newline would otherwise glue the header
+    # onto it ('Import-Module X# fnm ...'), breaking the profile; always start
+    # the block on a fresh line.
+    $prefix = if ($content -and -not $content.EndsWith("`n")) { "`n" } else { '' }
+    "$prefix# fnm (added by windows-setup)`n$fnmEnvLine" | Out-File -FilePath $profilePath -Append -Encoding ascii
     Write-Log -Message "Added fnm env to profile: $profilePath"
 }
 

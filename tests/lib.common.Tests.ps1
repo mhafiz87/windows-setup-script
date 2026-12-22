@@ -28,6 +28,17 @@ Describe 'steps/lib/common.ps1' {
         It 'rejects unknown levels' {
             { Write-Log -Message 'x' -Level 'BOGUS' } | Should -Throw
         }
+
+        It 'preserves non-ASCII characters in the trace' {
+            # Logged paths carry usernames with diacritics; ASCII encoding
+            # would turn them into '?' and lose the trace's value. Built with
+            # [char] so the test itself stays encoding-independent.
+            $eacute = [char]0x00E9
+            $log = Join-Path $TestDrive 'unicode.log'
+            $global:WindowsSetupLogPath = $log
+            Write-Log -Message "Installed to C:\Users\Jos$eacute\.local\bin"
+            [System.IO.File]::ReadAllText($log) | Should -Match "Jos$eacute"
+        }
     }
 
     Describe 'Initialize-SetupLog' {
@@ -394,8 +405,11 @@ Describe 'steps/lib/common.ps1' {
 
         It 'version-keys the cache leaf when the asset name carries no version' {
             # uv/fnm-style asset names have no version; without the key every
-            # later run would reuse the first download forever.
+            # later run would reuse the first download forever. The callers
+            # resolve the leaf with Get-SetupCacheLeaf and hand the download
+            # the final path, so the file lands exactly where they read it.
             $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-versionkey.log'
+            $versionedLeaf = Get-SetupCacheLeaf -Leaf 'tool.zip' -VersionKey '1.2.3'
             Mock Test-Path { return $false }
             Mock New-Item { }
             Mock Move-Item { }
@@ -406,14 +420,16 @@ Describe 'steps/lib/common.ps1' {
             }
 
             Invoke-SetupDownload -Url 'https://example.invalid/tool.zip' `
-                -DestinationPath (Join-Path $TestDrive 'tool.zip') -VersionKey '1.2.3'
+                -DestinationPath (Join-Path $TestDrive $versionedLeaf)
 
             Should -Invoke Move-Item -Exactly -Times 1 -ParameterFilter { $Destination -like '*1.2.3-tool.zip' }
             Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Downloaded 1\.2\.3-tool\.zip'
         }
 
-        It 'keeps the cache leaf as-is when it already contains the version key' {
-            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-versionkey-same.log'
+        It 'writes the file exactly at the destination the caller gave' {
+            # The download must not rewrite the path behind the caller's back:
+            # extraction and copy read the caller's variable afterwards.
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-exactpath.log'
             Mock Test-Path { return $false }
             Mock New-Item { }
             Mock Move-Item { }
@@ -423,11 +439,26 @@ Describe 'steps/lib/common.ps1' {
                 [pscustomobject]@{ Headers = @{ 'Content-Length' = '5' } }
             }
 
-            Invoke-SetupDownload -Url 'https://example.invalid/Fake-2.0.0-64-bit.exe' `
-                -DestinationPath (Join-Path $TestDrive 'Fake-2.0.0-64-bit.exe') -VersionKey '2.0.0'
+            Invoke-SetupDownload -Url 'https://example.invalid/tool.zip' `
+                -DestinationPath (Join-Path $TestDrive 'tool.zip')
 
-            Should -Invoke Move-Item -Exactly -Times 1 -ParameterFilter { $Destination -like '*Fake-2.0.0-64-bit.exe' }
-            Get-Content $global:WindowsSetupLogPath -Raw | Should -Not -Match '2\.0\.0-Fake'
+            Should -Invoke Move-Item -Exactly -Times 1 -ParameterFilter { $Destination -like '*\tool.zip' }
+        }
+    }
+
+    Describe 'Get-SetupCacheLeaf' {
+        It 'prefixes the version when the leaf does not carry it' {
+            Get-SetupCacheLeaf -Leaf 'jq-windows-amd64.exe' -VersionKey '1.8.2' |
+                Should -Be '1.8.2-jq-windows-amd64.exe'
+        }
+
+        It 'keeps the leaf as-is when it already carries the version' {
+            Get-SetupCacheLeaf -Leaf 'Fake-2.0.0-64-bit.exe' -VersionKey '2.0.0' |
+                Should -Be 'Fake-2.0.0-64-bit.exe'
+        }
+
+        It 'returns the leaf unchanged without a version key' {
+            Get-SetupCacheLeaf -Leaf '7z2606-x64.msi' | Should -Be '7z2606-x64.msi'
         }
     }
 
@@ -670,15 +701,20 @@ Describe 'steps/lib/common.ps1' {
         It 'offline mode returns null when the repo was never staged' {
             $global:WindowsSetupOffline = $true
             $global:WindowsSetupStagedIndex = [ordered]@{}
+            $global:WindowsSetupSkipStep = $false
             $global:WindowsSetupLogPath = Join-Path $TestDrive 'release-offline-miss.log'
             Mock Start-Sleep { }
             Mock Invoke-RestMethod { throw 'offline must not hit the API' }
             try {
                 Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '.*' | Should -BeNull
+                # The sentinel turns the callers' 'Cannot proceed' throws into
+                # WARN + skip in setup.ps1's loop - the README's offline contract.
+                $global:WindowsSetupSkipStep | Should -BeTrue
                 Should -Invoke Invoke-RestMethod -Exactly -Times 0
                 Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'no staged release recorded'
             } finally {
                 $global:WindowsSetupOffline = $false
+                $global:WindowsSetupSkipStep = $false
                 $global:WindowsSetupStagedIndex = $null
             }
         }
@@ -890,6 +926,24 @@ Describe 'steps/lib/common.ps1' {
             Test-Path (Join-Path $script:pruneDir '1.38.0-fnm-windows.zip') | Should -BeFalse
             $global:WindowsSetupStagedIndex = $null
         }
+
+        It 'reads the version from the name without its extension' {
+            # '.7z' would otherwise read as a phantom version segment
+            # ('ffmpeg-release-full-8.0.7z' -> 8.0.7 instead of 8.0), which
+            # would survive pruning against the later 8.0.1 release.
+            $global:WindowsSetupStagedIndex = [ordered]@{
+                'ffmpeg' = [pscustomobject]@{
+                    key = 'ffmpeg'; tag = '8.0.1'
+                    assetName = 'ffmpeg-release-full-8.0.1.7z'; url = 'https://example.invalid/f'
+                }
+            }
+            'x' | Set-Content (Join-Path $script:pruneDir 'ffmpeg-release-full-8.0.7z')
+
+            Clear-SetupCache -Key 'ffmpeg' -SetupDir $script:pruneDir
+
+            Test-Path (Join-Path $script:pruneDir 'ffmpeg-release-full-8.0.7z') | Should -BeFalse
+            $global:WindowsSetupStagedIndex = $null
+        }
     }
 
     Describe 'Install-SetupReleaseExe' {
@@ -961,23 +1015,29 @@ Describe 'steps/lib/common.ps1' {
             $global:releaseInstalledVersion = $null
             $global:releaseSourceExe = 'tool.exe'
             $global:releaseDownloaded = $null
+            $global:releaseExpandedFrom = $null
             $global:releaseCopied = $null
+            $global:releaseCopiedFrom = $null
 
             Mock Invoke-RestMethod { Get-FakeZipRelease }
             Mock Get-SetupExeVersion { $global:releaseInstalledVersion }
-            # Mirror the real leaf naming: Invoke-SetupDownload version-keys the
-            # cache via -VersionKey, so tests record the name the download would
-            # actually use.
+            # The real download writes exactly at DestinationPath (callers own
+            # the version-keyed leaf), so record it and let tests pin that the
+            # extraction/copy reads the same file.
             Mock Invoke-SetupDownload {
-                param($Url, $DestinationPath, $VersionKey)
-                $global:releaseDownloaded = Join-Path (Split-Path $DestinationPath -Parent) `
-                    (Get-SetupCacheLeaf -Leaf (Split-Path $DestinationPath -Leaf) -VersionKey $VersionKey)
+                param($Url, $DestinationPath)
+                $global:releaseDownloaded = $DestinationPath
             }
             Mock Expand-SetupArchive {
-                param($Path, $DestinationPath)
+                param($Path, $DestinationPath, $RedownloadUrl)
+                $global:releaseExpandedFrom = $Path
                 New-Item -ItemType File -Path (Join-Path $DestinationPath $global:releaseSourceExe) -Force | Out-Null
             }
-            Mock Copy-Item { $global:releaseCopied = $Destination }
+            Mock Copy-Item {
+                param($Path, $Destination)
+                $global:releaseCopiedFrom = $Path
+                $global:releaseCopied = $Destination
+            }
             Mock Add-BinDirToUserPath { }  # never touch the real user PATH
             Mock Get-Command { $null }     # no other copy on PATH unless a test says otherwise
         }
@@ -1006,6 +1066,9 @@ Describe 'steps/lib/common.ps1' {
             Should -Invoke Expand-SetupArchive -Exactly -Times 1
             $global:releaseCopied | Should -BeLike '*\.local\bin\tool.exe'
             $global:releaseDownloaded | Should -BeLike '*tool-1.2.3-x86_64.zip'
+            # Regression: extraction must read the cache file the download
+            # wrote, not a stale unversioned name kept beside it.
+            $global:releaseExpandedFrom | Should -Be $global:releaseDownloaded
         }
 
         It 'copies a bare exe into place and caches it under a versioned name' {
@@ -1018,6 +1081,9 @@ Describe 'steps/lib/common.ps1' {
             $global:releaseCopied | Should -BeLike '*\.local\bin\jq.exe'
             # The asset name carries no version; the cache entry must.
             $global:releaseDownloaded | Should -BeLike '*1.2.3-jq-windows-amd64.exe'
+            # Regression: the copy must read the version-keyed file the
+            # download wrote, not the bare asset name.
+            $global:releaseCopiedFrom | Should -Be $global:releaseDownloaded
             Should -Invoke Expand-SetupArchive -Exactly -Times 0
         }
 
@@ -1087,6 +1153,26 @@ Describe 'steps/lib/common.ps1' {
 
             { Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
                 -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe' } | Should -Throw
+        }
+
+        It 'arms the skip sentinel when offline with nothing staged' {
+            # The README's offline contract: a step whose files are missing
+            # skips, it does not kill the run. The 'Cannot proceed' throw is
+            # what setup.ps1's loop turns into WARN + skip via the sentinel.
+            $global:WindowsSetupOffline = $true
+            $global:WindowsSetupSkipStep = $false
+            $global:WindowsSetupStagedIndex = [ordered]@{}
+            Mock Invoke-RestMethod { throw 'offline must not hit the API' }
+            try {
+                { Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                    -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe' } |
+                    Should -Throw '*Cannot proceed*'
+                $global:WindowsSetupSkipStep | Should -BeTrue
+            } finally {
+                $global:WindowsSetupOffline = $false
+                $global:WindowsSetupSkipStep = $false
+                $global:WindowsSetupStagedIndex = $null
+            }
         }
 
         It 'warns when another copy of the tool resolves on PATH' {
@@ -1276,6 +1362,40 @@ Describe 'steps/lib/common.ps1' {
 
             Get-VsWorkloadInstallPath -WorkloadId 'Microsoft.VisualStudio.Workload.VCTools' `
                 -VsWherePath $fake | Should -BeNull
+        }
+    }
+
+    Describe 'Get-InstalledVersion' {
+        It 'returns null when no entry matches' {
+            Mock Get-ItemProperty { }
+            Get-InstalledVersion -NamePattern '^Nothing' | Should -BeNull
+        }
+
+        It 'prefers the per-user hive with -UserFirst' {
+            # A stale machine-wide entry must not shadow the per-user install
+            # (the Obsidian step installs per-user); the default keeps the
+            # machine hives first for machine-wide installers.
+            Mock Get-ItemProperty {
+                param($Path, $ErrorAction)
+                foreach ($p in @($Path)) {
+                    if ($p -like 'HKCU*') {
+                        [pscustomobject]@{ DisplayName = 'Obsidian'; DisplayVersion = '1.15.1' }
+                    } else {
+                        [pscustomobject]@{ DisplayName = 'Obsidian'; DisplayVersion = '1.9.0' }
+                    }
+                }
+            }
+            (Get-InstalledVersion -NamePattern '^Obsidian' -UserFirst).ToString() | Should -Be '1.15.1'
+            (Get-InstalledVersion -NamePattern '^Obsidian').ToString() | Should -Be '1.9.0'
+        }
+
+        It 'warns and returns null for an unparseable DisplayVersion' {
+            Mock Get-ItemProperty {
+                [pscustomobject]@{ DisplayName = 'Odd'; DisplayVersion = 'not-a-version' }
+            }
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'installed-version.log'
+            Get-InstalledVersion -NamePattern '^Odd' | Should -BeNull
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'unparseable DisplayVersion'
         }
     }
 

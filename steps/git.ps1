@@ -52,6 +52,11 @@ try {
     throw
 }
 if (-not $releaseInfo) {
+    if ($installed) {
+        # A working git must not hard-fail because the scan found no installer.
+        Write-Log -Level WARN -Message "No stable Git for Windows $arch installer in the 30 most recent releases - keeping installed git $installed."
+        return
+    }
     throw "No stable Git for Windows release with a $arch installer in the 30 most recent releases."
 }
 

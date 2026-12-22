@@ -87,7 +87,7 @@ if ($latestVersion) {
         Invoke-SetupDownload -Url $archiveUrl -DestinationPath $archivePath
 
         if ($global:WindowsSetupDownloadOnly) {
-            Write-Log -Message 'download-only: fetched ffmpeg-release-full.7z, not extracting.'
+            Write-Log -Message "download-only: fetched $(Split-Path $archivePath -Leaf), not extracting."
         } else {
             $extractDir = Join-Path $env:TEMP ('ffmpeg-extract-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $extractDir -Force | Out-Null

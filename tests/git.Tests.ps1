@@ -123,6 +123,32 @@ Describe 'steps/git.ps1' {
         Should -Invoke Start-Process -Exactly -Times 0
     }
 
+    It 'keeps the installed git when no installer release matches' {
+        # A working git must survive the scan finding no installer (the
+        # PortableGit .7z.exe asset matches neither arch pattern).
+        Mock Invoke-RestMethod {
+            @(
+                [pscustomobject]@{
+                    tag_name   = 'v2.57.0'
+                    prerelease = $false
+                    draft      = $false
+                    assets     = @(
+                        [pscustomobject]@{ name = 'PortableGit-2.57.0-64-bit.7z.exe'; browser_download_url = 'https://example.invalid/portable' }
+                    )
+                }
+            )
+        }
+        Mock Invoke-WebRequest { throw 'no download when no release matches' }
+        Mock Start-Process { throw 'no install when no release matches' }
+
+        & (Join-Path $PSScriptRoot '..\steps\git.ps1')
+
+        # $installed interpolates as the normalized [version] (2.56.0.2).
+        Get-Content $global:gitStepLog -Raw | Should -Match 'keeping installed git 2\.56\.0\.2'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
+
     It 'fetches the latest installer for an up-to-date git in download-only force mode' {
         $global:WindowsSetupDownloadOnly = $true
         $global:WindowsSetupForceDownload = $true

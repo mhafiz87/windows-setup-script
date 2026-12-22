@@ -69,10 +69,11 @@ if ($releaseInfo) {
             Write-Log -Message "uv $installed is older than $latestVersion - upgrading."
         }
 
-        # The asset name carries no version; key the cache by version so a new
-        # release is a cache miss instead of a reuse of the old zip.
-        $zipPath = Join-Path $setupDir $releaseInfo.AssetName
-        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath -VersionKey $latestVersion.ToString()
+        # The asset name carries no version; key the cache by version. The leaf
+        # is resolved here so the extraction below reads the exact file the
+        # download writes.
+        $zipPath = Join-Path $setupDir (Get-SetupCacheLeaf -Leaf $releaseInfo.AssetName -VersionKey $latestVersion.ToString())
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
 
         if ($global:WindowsSetupDownloadOnly) {
             Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
@@ -103,6 +104,14 @@ if ($global:WindowsSetupDownloadOnly) {
 
 # --- Ensure uv's bin dir is on PATH (official installer behavior) ---
 Add-BinDirToUserPath -BinDir $binDir
+
+if ($global:WindowsSetupOffline) {
+    # uv resolves 'latest' over the network, so the delegation can only run
+    # online; an offline run keeps whatever Python is already the default
+    # (same stance as the nodejs and powershell-modules steps).
+    Write-Log -Level WARN -Message 'offline: the Python delegation needs the network - keeping the current Python default.'
+    return
+}
 
 # --- Python: delegate convergence to uv. `uv python install --default` resolves
 # the latest version itself, no-ops when already installed, and never overwrites
