@@ -20,8 +20,8 @@ if ($env:WINDOWS_SETUP_LOG_PATH) {
 }
 
 # Download-only is decided before any re-invoke, so the child never needs the
-# global. PSGallery installs cannot be meaningfully prefetched (the opencode
-# and nodejs steps log the same way).
+# global. PSGallery installs cannot be meaningfully prefetched (the nodejs
+# step logs the same way).
 if ($global:WindowsSetupDownloadOnly) {
     Write-Log -Message 'download-only: modules install via PSGallery; skipping install.'
     return

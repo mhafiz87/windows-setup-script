@@ -544,6 +544,19 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Test-SetupAvx2' {
+        It 'reports the CPU AVX2 support as a boolean' {
+            Test-SetupAvx2 | Should -BeOfType [bool]
+        }
+
+        It 'can be called repeatedly in one session' {
+            # Re-runs and tests may call it more than once; the guard inside
+            # must keep the P/Invoke type from being redefined.
+            Test-SetupAvx2 | Out-Null
+            Test-SetupAvx2 | Should -BeOfType [bool]
+        }
+    }
+
     Describe 'Invoke-SetupRequest' {
         It 'retries a failed lookup and succeeds on a later attempt' {
             $global:WindowsSetupLogPath = Join-Path $TestDrive 'request.log'
@@ -812,6 +825,11 @@ Describe 'steps/lib/common.ps1' {
             $cmake = Get-SetupCacheFilter -Key 'Kitware/CMake'
             $cmake.Count | Should -Be 1
             $cmake[0] | Should -Be 'cmake-*.zip'
+            $opencode = Get-SetupCacheFilter -Key 'anomalyco/opencode'
+            $opencode.Count | Should -Be 3
+            $opencode | Should -Contain '*-opencode-windows-x64.zip'
+            $opencode | Should -Contain '*-opencode-windows-x64-baseline.zip'
+            $opencode | Should -Contain '*-opencode-windows-arm64.zip'
             (Get-SetupCacheFilter -Key 'unknown/key').Count | Should -Be 0
             # 7zip is deliberately absent: its names compress the version
             # ('7z2606-x64.msi' for tag '26.06') and can't be compared reliably.

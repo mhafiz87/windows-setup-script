@@ -348,6 +348,7 @@ function Get-SetupCacheFilter {
         'cli/cli'                             = @('gh_*.zip')
         'jqlang/jq'                           = @('*-jq-windows-amd64.exe', '*-jq-windows-arm64.exe')
         'Goldziher/basemind'                  = @('basemind-*.zip')
+        'anomalyco/opencode'                  = @('*-opencode-windows-x64.zip', '*-opencode-windows-x64-baseline.zip', '*-opencode-windows-arm64.zip')
         'PowerShell/PowerShell'               = @('PowerShell-*-win-x64.msi', 'PowerShell-*-win-arm64.msi')
         'vscode'                              = @('VSCodeUserSetup-*.exe')
         'chrome'                              = @('chrome-*.msi')
@@ -568,6 +569,18 @@ function Get-WindowsArch {
         'ARM64' { 'arm64' }
         default { throw "Unsupported architecture: $($env:PROCESSOR_ARCHITECTURE)" }
     }
+}
+
+function Test-SetupAvx2 {
+    # x64 builds compiled for AVX2 die with "Illegal instruction" on CPUs
+    # without it; upstream's installer makes the same check (processor feature
+    # 40) to pick its baseline build. The -as [type] guard keeps repeated calls
+    # (re-runs, tests) from redefining the P/Invoke.
+    $type = 'Win32.Kernel32' -as [type]
+    if (-not $type) {
+        $type = Add-Type -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(int ProcessorFeature);' -Name Kernel32 -Namespace Win32 -PassThru
+    }
+    return [bool]$type::IsProcessorFeaturePresent(40)
 }
 
 function Get-RedirectLocation {

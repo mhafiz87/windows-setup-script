@@ -35,7 +35,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly -Force
 ```
 
-Steps that install through a package manager (nodejs, opencode, powershell-modules) stage no installer files — they download at install time only — so `-Force` has nothing to do for them.
+Steps that install through a package manager (nodejs, powershell-modules) stage no installer files — they download at install time only — so `-Force` has nothing to do for them.
 
 Install from an air-gapped bundle with `-Offline`: stage everything on a networked machine (`-DownloadOnly -Force`), copy `setup/` — the installers plus the `staged.json` manifest — to the target machine, and run:
 
@@ -43,7 +43,7 @@ Install from an air-gapped bundle with `-Offline`: stage everything on a network
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -Offline
 ```
 
-Each step installs from its staged installer; a step whose files are missing warns and is skipped, and the run continues. The package-manager steps (nodejs, opencode, powershell-modules) always need the network and are skipped with a warning; `vs_buildtools` installs from the staged `setup/vs_buildtools_components` layout and skips without one. `-Offline` cannot be combined with `-DownloadOnly`.
+Each step installs from its staged installer; a step whose files are missing warns and is skipped, and the run continues. The package-manager steps (nodejs, powershell-modules) always need the network and are skipped with a warning; `vs_buildtools` installs from the staged `setup/vs_buildtools_components` layout and skips without one. `-Offline` cannot be combined with `-DownloadOnly`.
 
 To install only a few apps, run `-ExcludeMenu`, press `A` to exclude everything, then Space-toggle the keepers back on:
 
@@ -118,7 +118,7 @@ flowchart TD
 | 18 | `steps/ripgrep.ps1` | ripgrep, latest release; `rg.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
 | 19 | `steps/vs_buildtools.ps1` | Visual Studio Build Tools, stable bootstrapper, MSVC x64/x86 workload only (`Microsoft.VisualStudio.Workload.VCTools`); components download into a `setup\vs_buildtools_components` layout first, then install offline from it (`--noweb`) — `-DownloadOnly` stops after the download; `vswhere` skips an existing install; pending reboot warned, not fatal | Machine-wide (`Program Files (x86)`) | UAC |
 | 20 | `steps/obsidian.ps1` | Obsidian, latest NSIS `Obsidian-<ver>.exe` from `obsidianmd/obsidian-releases` (no arm64 asset — ARM64 runs the x64 build under emulation); installed version from the uninstall entry with the exe version resource as fallback | Per-user (`%LOCALAPPDATA%`) | None |
-| 21 | `steps/opencode.ps1` | OpenCode CLI, latest npm release (`@opencode/cli`) installed via npm under the fnm Node (the documented Windows route; the postinstall picks the platform binary); version-compared against the npm registry; non-fnm copy flagged in log | Per-user (fnm-managed) | None |
+| 21 | `steps/opencode.ps1` | OpenCode CLI, latest release zip (native Windows build: x64 picks the AVX2 build or the baseline fallback for pre-AVX2 CPUs; ARM64 gets its own); single `opencode.exe` copied into `~\.local\bin` (no new PATH entry); npm-managed or other copies flagged in log | Per-user (`~\.local\bin`) | None |
 | 22 | `steps/llama-swap.ps1` | llama-swap, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); integer version tags (`v283`) handled with a digit-only version pattern | Per-user (`~\.local\bin`) | None |
 | 23 | `steps/powershell-modules.ps1` | PowerShell 7 modules (Terminal-Icons, 7Zip4Powershell, PSFzf, PSTree), latest from PSGallery; re-invoked under pwsh 7 when setup runs on 5.1; PSReadLine left to the copy bundled with pwsh | Per-user (`~\Documents\PowerShell\Modules`) | None |
 | 24 | `steps/chrome.ps1` | Chrome, latest stable (machine-wide enterprise MSI; version from the winget manifest, fixed per-arch MSI URL; Google Update keeps the browser current between runs) | Machine-wide (`Program Files\Google\Chrome`) | UAC |
