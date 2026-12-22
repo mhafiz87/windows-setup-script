@@ -34,6 +34,44 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -ExcludeMenu
 
 Steps are re-runnable and skip what is already installed. Downloaded installers land in `setup/` (gitignored), and every run writes a timestamped log to `setup/logs/` (also gitignored).
 
+## Flow
+
+One run of `setup.ps1`: guards and exclusions first, then every step in order. The step body below is the idempotent resolve → compare → download → install → verify cycle each step follows (the table under [Steps](#steps) lists what each one installs).
+
+```mermaid
+flowchart TD
+    Start(["powershell.exe -File setup.ps1"]) --> Init["Set mode globals (-DownloadOnly / -Force / -Offline);<br/>open a timestamped log in setup\logs"]
+    Init --> Guard{"-Force without -DownloadOnly,<br/>or -Offline with -DownloadOnly?"}
+    Guard -- yes --> Abort(["WARN + exit 1"])
+    Guard -- no --> Excl["Resolve-Exclusion:<br/>-Exclude names / -ExcludeMenu"]
+    Excl -- "unknown name or cancelled" --> Abort
+    Excl -- ok --> ReadIdx["Read-StagedIndex<br/>(setup\staged.json)"]
+    ReadIdx --> Loop{"Next step, in order"}
+    Loop -- excluded --> Loop
+    Loop -- step --> Sync["Sync-SessionPath:<br/>registry PATH -> session PATH"]
+    Sync --> StepBody
+    subgraph StepBody ["Each step (idempotent)"]
+        direction TB
+        Current["Current state:<br/>installed version"] --> Desired["Desired state: latest release<br/>(GitHub API / winget manifest / .ver / redirect)<br/>Offline: staged index entry"]
+        Desired --> UpToDate{"Up to date?"}
+        UpToDate -- "yes, and no -Force" --> Nothing["nothing to do"]
+        UpToDate -- "no, or -Force" --> Download["Invoke-SetupDownload<br/>version-keyed cache in the setup folder"]
+        Download --> DlOnly{"-DownloadOnly?"}
+        DlOnly -- yes --> Fetched["fetched, not installing"]
+        DlOnly -- no --> Install["Install (MSI / exe / tree extract)"] --> Verify["Verify installed version"]
+    end
+    StepBody -- "offline: nothing staged (skip sentinel)" --> Loop
+    StepBody -- success --> Loop
+    StepBody -- error --> Fail["ERROR log + throw"]
+    Loop -- "all steps done" --> Fin{"finally: -Offline?"}
+    Fail --> Fin
+    Fin -- no --> Persist["Write-StagedIndex +<br/>Clear-SetupCache: prune installers<br/>older than the staged release"]
+    Fin -- yes --> Outcome
+    Persist --> Outcome{"Step error?"}
+    Outcome -- no --> Done(["Setup complete"])
+    Outcome -- yes --> Err(["exit 1"])
+```
+
 ## Steps
 
 `setup.ps1` runs them in this order:
