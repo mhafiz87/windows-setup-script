@@ -100,7 +100,7 @@ if ($proc.ExitCode -notin 0, 3010) {
 # --- Verify ---
 if ($addToPath) {
     # Refresh this session so later steps find pwsh without opening a new shell.
-    $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    Sync-SessionPath
 }
 if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
     throw 'Install reported success but pwsh is not on PATH.'

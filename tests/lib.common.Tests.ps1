@@ -1034,4 +1034,38 @@ Describe 'steps/lib/common.ps1' {
                 -VsWherePath $fake | Should -BeNull
         }
     }
+
+    Describe 'Sync-SessionPath' {
+        BeforeAll {
+            $script:origSessionPath = $env:Path
+        }
+        AfterAll {
+            $env:Path = $script:origSessionPath
+        }
+        BeforeEach {
+            $env:Path = 'C:\Session\Only;C:\Shared'
+        }
+
+        It 'orders Machine before User, the way a new session computes PATH' {
+            Sync-SessionPath -MachinePath 'C:\Machine' -UserPath 'C:\User'
+            $env:Path | Should -Be 'C:\Machine;C:\User;C:\Session\Only;C:\Shared'
+        }
+
+        It 'keeps session-only entries and collapses duplicates' {
+            $env:Path = 'C:\Shared;C:\Machine;C:\Session\Only;C:\Shared'
+            Sync-SessionPath -MachinePath 'C:\Machine' -UserPath 'C:\User;C:\Shared'
+            $env:Path | Should -Be 'C:\Machine;C:\User;C:\Shared;C:\Session\Only'
+        }
+
+        It 'drops empty entries from the registry values' {
+            Sync-SessionPath -MachinePath 'C:\Machine;' -UserPath ''
+            $env:Path | Should -Be 'C:\Machine;C:\Session\Only;C:\Shared'
+        }
+
+        It 'is a no-op on the session when the stores add nothing' {
+            $env:Path = 'C:\Machine;C:\User;C:\Session\Only'
+            Sync-SessionPath -MachinePath 'C:\Machine' -UserPath 'C:\User'
+            $env:Path | Should -Be 'C:\Machine;C:\User;C:\Session\Only'
+        }
+    }
 }

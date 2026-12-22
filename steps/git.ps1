@@ -110,7 +110,7 @@ if ($proc.ExitCode -ne 0) {
 
 # --- Verify ---
 # Refresh this session so later steps find git without opening a new shell.
-$env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+Sync-SessionPath
 $gitCmd = Get-Command git -ErrorAction SilentlyContinue
 if (-not $gitCmd) {
     throw 'Install reported success but git is not on PATH.'

@@ -111,6 +111,14 @@ Describe 'setup.ps1' {
         $log | Should -Match 'Setup complete'
     }
 
+    It 'does not refresh the session PATH when every step is excluded' {
+        # The hook sits after the exclusion check: a run that executes no step
+        # must not touch PATH (or log a refresh).
+        Mock Sync-SessionPath { }
+        & $script:setupPs1 -DownloadOnly -Exclude $script:stepNames
+        Should -Invoke Sync-SessionPath -Exactly -Times 0
+    }
+
     It 'writes the staged index after a normal run but never when offline' {
         Mock Write-StagedIndex { }
         & $script:setupPs1 -Exclude $script:stepNames

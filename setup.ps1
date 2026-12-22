@@ -126,6 +126,13 @@ try {
         }
         $path = Join-Path $PSScriptRoot $step
         Write-Log -Message "=== $step ==="
+        # A machine-wide installer updates the registry PATH, not this process's
+        # copy of it; realign first so this step sees whatever earlier steps
+        # installed. Only the change is logged - the refresh itself is cheap,
+        # but the trace should show when the session's view actually moved.
+        $pathBefore = $env:Path
+        Sync-SessionPath
+        if ($env:Path -ne $pathBefore) { Write-Log -Message 'Session PATH updated from the registry.' }
         # Clear any stale sentinel so a later real error is never mistaken for it.
         $global:WindowsSetupSkipStep = $false
         try {

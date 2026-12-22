@@ -216,6 +216,24 @@ function Add-BinDirToUserPath {
     }
 }
 
+function Sync-SessionPath {
+    param(
+        [string]$MachinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+        [string]$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    )
+
+    # Realign this session's PATH with the persisted stores, the way a new
+    # session computes it (Machine, then User), so steps later in the run see
+    # tools a machine-wide installer just registered - installers update the
+    # registry, not this process's copy of PATH. Session-only entries (added
+    # mid-run, never persisted) are kept at the end rather than dropped, and
+    # duplicates collapse. The parameters exist so tests can stub the registry
+    # (same pattern as Get-VsWorkloadInstallPath's -VsWherePath).
+    $fresh = @((@($MachinePath, $UserPath) -join ';') -split ';' | Where-Object { $_ })
+    $sessionOnly = @(($env:Path -split ';') | Where-Object { $_ -and $_ -notin $fresh })
+    $env:Path = ((@($fresh) + @($sessionOnly)) | Select-Object -Unique) -join ';'
+}
+
 function Get-InstalledVersion {
     param(
         [Parameter(Mandatory)]
