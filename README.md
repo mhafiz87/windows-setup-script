@@ -2,13 +2,33 @@
 
 Setup scripts for Windows 11: configure a fresh Windows machine reproducibly (packages, dev tools, settings).
 
+## Before you run
+
+- Clone this repo and run `setup.ps1` from it — the script resolves `steps\` and `setup\` relative to itself.
+- Internet access is required, except for `-Offline` runs.
+- The run is interactive: some steps ask questions (install options, Developer Mode, python aliases) — Enter accepts the defaults shown.
+- Machine-wide steps trigger UAC prompts; approve them when they appear.
+- Downloads take a while — `vs_buildtools` alone fetches several GB.
+
 ## Usage
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-Add `-DownloadOnly` to fetch installers into `setup/` without running any install — useful for pre-staging or verifying downloads before committing. It fetches only apps that are missing or outdated; cached installers are reused (the cache is keyed by version). Add `-Force` to also fetch the latest installer for every up-to-date app — e.g. to build a complete offline bundle. `-Force` requires `-DownloadOnly`:
+| Parameter | Type | Description |
+|---|---|---|
+| `-DownloadOnly` | switch | Fetch installers into `setup/` without installing anything; only for apps that are missing or outdated (cached installers are reused). |
+| `-Force` | switch | With `-DownloadOnly`: fetch the latest installer even for up-to-date apps (e.g. to build a complete offline bundle). Requires `-DownloadOnly`; without it the run warns and exits. |
+| `-Exclude` | string[] | Step names to skip entirely — no install, no download (e.g. `-Exclude git,vscode`). Step file names without extension, comma- or space-separated; an unknown name aborts the run. |
+| `-ExcludeMenu` | switch | Interactive multi-select of steps to skip: ↑/↓ move, Space toggles, `A` toggles all, Enter confirms, Esc aborts the run. Can be combined with `-Exclude`. |
+| `-Offline` | switch | Install only from installers already staged in `setup/` (plus the `staged.json` manifest); never downloads. Steps whose files are missing warn and are skipped. Cannot be combined with `-DownloadOnly`. |
+
+Valid `-Exclude` values are the step names — the step file names from the [Steps](#steps) table without extension:
+
+`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`
+
+`-DownloadOnly` is useful for pre-staging or verifying downloads before committing; the cache is keyed by version, so re-runs reuse what they already fetched:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -DownloadOnly
@@ -25,14 +45,14 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -Offline
 
 Each step installs from its staged installer; a step whose files are missing warns and is skipped, and the run continues. The package-manager steps (nodejs, opencode, powershell-modules) always need the network and are skipped with a warning; `vs_buildtools` installs from the staged `setup/vs_buildtools_components` layout and skips without one. `-Offline` cannot be combined with `-DownloadOnly`.
 
-Skip apps with `-Exclude` — pass step file names (without extension, e.g. `git`, `vs_buildtools`), comma- or space-separated — or `-ExcludeMenu` for an interactive multi-select list (↑/↓ move, Space toggles, `A` toggles all, Enter confirms, Esc aborts the run). To install only a few apps, press `A` in the menu to exclude everything, then Space-toggle the keepers back on. Excluded steps are skipped entirely, so nothing is installed or downloaded:
+To install only a few apps, run `-ExcludeMenu`, press `A` to exclude everything, then Space-toggle the keepers back on:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -Exclude git,vscode
 powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1 -ExcludeMenu
 ```
 
-Steps are re-runnable and skip what is already installed. Downloaded installers land in `setup/` (gitignored), and every run writes a timestamped log to `setup/logs/` (also gitignored).
+Steps are re-runnable: the run stops at the first failed step (the error is in `setup\logs\`) — fix the cause and re-run, and completed steps skip. Downloaded installers land in `setup/` (gitignored), and every run writes a timestamped log to `setup/logs/` (also gitignored). When the run completes, open a new terminal before using the installed tools — PATH changes only reach shells started after setup.
 
 ## Flow
 
