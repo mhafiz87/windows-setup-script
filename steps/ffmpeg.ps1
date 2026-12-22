@@ -52,11 +52,11 @@ if ($global:WindowsSetupOffline) {
 } else {
     Write-Log -Message 'Looking up the latest FFmpeg release on gyan.dev...'
     try {
-        # Invoke-RestMethod returns a string on 7 and a decimal on 5.1; -match
-        # coerces invariantly.
-        $verText = Invoke-SetupRequest -Uri $verUrl -Description 'gyan.dev version lookup'
-        if ($verText -match '(\d+(\.\d+)+)') {
-            $latestVersion = [version]$Matches[1]
+        # -Raw keeps the body verbatim: Invoke-RestMethod parses '8.0' as a
+        # [double] on 5.1, which stringifies to '8' and loses the version.
+        $verText = Invoke-SetupRequest -Uri $verUrl -Description 'gyan.dev version lookup' -Raw
+        $latestVersion = if ($verText) { Get-SetupVersion -Text "$verText" } else { $null }
+        if ($latestVersion) {
             Write-Log -Message "Resolved release: ffmpeg-release-full $latestVersion"
             # Record so a later -Offline run can serve this release from setup\.
             Register-StagedEntry -Key 'ffmpeg' -Tag "$latestVersion" -AssetName ('ffmpeg-release-full-{0}.7z' -f $latestVersion) -Url $archiveUrl
@@ -106,9 +106,7 @@ if ($latestVersion) {
                 if (-not (Test-Path (Join-Path $srcRoot 'bin\ffmpeg.exe'))) {
                     throw 'Expected bin\ffmpeg.exe not found in ffmpeg-release-full.7z'
                 }
-                if (Test-Path $ffmpegRoot) { Remove-Item $ffmpegRoot -Recurse -Force }
-                New-Item -ItemType Directory -Path (Split-Path $ffmpegRoot -Parent) -Force | Out-Null
-                Move-Item -Path $srcRoot -Destination $ffmpegRoot -Force
+                Install-SetupTree -SourceDir $srcRoot -Destination $ffmpegRoot
                 $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
                 Write-Log -Message "Installed FFmpeg $latestVersion to $ffmpegRoot"
             } finally {

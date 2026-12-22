@@ -41,7 +41,15 @@ if (-not $releaseInfo) {
     throw "No stable PowerShell release with a win-$arch MSI in the 30 most recent releases."
 }
 
-$latestVersion = [version]($releaseInfo.TagName -replace '^v', '')
+$latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+if (-not $latestVersion) {
+    Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+    if ($installed) {
+        Write-Log -Message "Keeping installed pwsh $installed - skipping update."
+        return
+    }
+    throw 'Cannot proceed: pwsh is not installed and no release was resolved.'
+}
 Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
 if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {

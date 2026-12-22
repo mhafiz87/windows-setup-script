@@ -35,12 +35,14 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 }
 
 # --- Desired state: newest stable release that ships a Windows installer ---
-# The PortableGit .7z.exe assets do not match the -bit.exe pattern.
+# Asset names differ per architecture: Git-<ver>-64-bit.exe on x64 but
+# Git-<ver>-arm64.exe on arm64 (no '-bit' on the arm64 name). The PortableGit
+# .7z.exe assets match neither pattern.
 $arch = Get-WindowsArch
-$bit = if ($arch -eq 'arm64') { 'arm64' } else { '64' }
+$assetPattern = if ($arch -eq 'arm64') { '-arm64\.exe$' } else { '-64-bit\.exe$' }
 Write-Log -Message "Looking up the latest Git for Windows $arch installer..."
 try {
-    $releaseInfo = Get-NewestReleaseAsset -Repo 'git-for-windows/git' -AssetPattern "-$bit-bit\.exe$"
+    $releaseInfo = Get-NewestReleaseAsset -Repo 'git-for-windows/git' -AssetPattern $assetPattern
 } catch {
     # A working git should not hard-fail on a rate-limited API; a missing one cannot proceed.
     if ($installed) {
@@ -50,7 +52,7 @@ try {
     throw
 }
 if (-not $releaseInfo) {
-    throw "No stable Git for Windows release with a $bit-bit installer in the 30 most recent releases."
+    throw "No stable Git for Windows release with a $arch installer in the 30 most recent releases."
 }
 
 $latestVersion = ConvertTo-GitVersion $releaseInfo.TagName

@@ -46,14 +46,22 @@ try {
     Write-Log -Level WARN -Message "Release lookup failed, keeping installed Neovim $installed - skipping update: $($_.Exception.Message)"
 }
 
+# Parse first: an unparseable tag nulls $releaseInfo so the guard below treats
+# it exactly like a failed lookup.
+$latestVersion = $null
+if ($releaseInfo) {
+    $latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+    if (-not $latestVersion) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+        $releaseInfo = $null
+    }
+}
+
 if (-not $releaseInfo -and -not $installed) {
     throw 'Cannot proceed: Neovim is not installed and no release was resolved.'
 }
 
-$latestVersion = $null
 if ($releaseInfo) {
-    # Tags look like 'v0.13.0'; strip the v prefix.
-    $latestVersion = [version]($releaseInfo.TagName -replace '^v', '')
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
     if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
@@ -78,9 +86,7 @@ if ($releaseInfo) {
                 Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
                 $srcRoot = Join-Path $extractDir $rootName
                 if (-not (Test-Path $srcRoot)) { throw "Expected folder '$rootName' not found in $($releaseInfo.AssetName)" }
-                if (Test-Path $nvimRoot) { Remove-Item $nvimRoot -Recurse -Force }
-                New-Item -ItemType Directory -Path (Split-Path $nvimRoot -Parent) -Force | Out-Null
-                Move-Item -Path $srcRoot -Destination $nvimRoot -Force
+                Install-SetupTree -SourceDir $srcRoot -Destination $nvimRoot
                 $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
                 Write-Log -Message "Installed Neovim $latestVersion to $nvimRoot"
             } finally {

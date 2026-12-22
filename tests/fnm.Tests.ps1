@@ -87,7 +87,8 @@ Describe 'steps/fnm.ps1' {
 
         $log = [System.IO.File]::ReadAllText($global:fnmStepLog)
         $log | Should -Match 'upgrading'
-        $log | Should -Match 'Downloading fnm-windows\.zip'
+        # The asset name carries no version; the cache leaf must (B2 regression).
+        $log | Should -Match 'Downloading 1\.39\.0-fnm-windows\.zip'
         $log | Should -Match 'Installed fnm\.exe'
         ([regex]::Matches($log, 'Added fnm env to profile')).Count | Should -Be 2
         Should -Invoke Copy-Item -Exactly -Times 1

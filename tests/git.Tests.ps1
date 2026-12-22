@@ -59,6 +59,23 @@ Describe 'steps/git.ps1' {
         Should -Invoke Start-Process -Exactly -Times 0
     }
 
+    It 'resolves the arm64 installer on ARM64 machines' {
+        # The arm64 asset is Git-<ver>-arm64.exe - no '-bit' on the name, so a
+        # pattern that assumes one finds nothing and the step cannot proceed.
+        Mock Get-WindowsArch { 'arm64' }
+        $global:gitInstalledVersion = '2.56.1.windows.2'  # up to date
+        Mock Invoke-RestMethod { Get-FakeGitReleaseResponse }
+        Mock Invoke-WebRequest { throw 'download must not happen on the skip path' }
+        Mock Start-Process { throw 'install must not happen on the skip path' }
+
+        & (Join-Path $PSScriptRoot '..\steps\git.ps1')
+
+        $log = Get-Content $global:gitStepLog -Raw
+        $log | Should -Match 'Resolved release: v2\.56\.1\.windows\.2 \(Git-2\.56\.1\.2-arm64\.exe\)'
+        $log | Should -Match 'nothing to do'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+    }
+
     It 'upgrades and passes the prompted options as /o: flags' {
         Mock Invoke-RestMethod { Get-FakeGitReleaseResponse }
         Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too

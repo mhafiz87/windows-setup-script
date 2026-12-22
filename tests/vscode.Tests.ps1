@@ -49,8 +49,10 @@ Describe 'steps/vscode.ps1' {
         Mock Test-Path {
             param([Parameter(Position=0)]$Path)
             if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
+            if ($Path -like '*Code.exe') { return $true }  # the exe landed where expected
             return $false
         }
+        Mock Get-SetupFileVersion { return [version]'1.150.0' }  # verification reads the exe resource
         Mock Invoke-WebRequest { }  # no file written; Move-Item is mocked too
         Mock Move-Item { }
         $global:capturedInstallerArgs = $null
@@ -142,8 +144,10 @@ Describe 'steps/vscode.ps1' {
             param([Parameter(Position=0)]$Path)
             if ($Path -like '*.windows-setup-version') { return $global:vscodeMarkerExists }
             if ($Path -like '*VSCodeUserSetup-x64-1.150.0.exe') { return $true }  # staged installer present
+            if ($Path -like '*Code.exe') { return $true }  # the exe landed where expected
             return $false
         }
+        Mock Get-SetupFileVersion { return [version]'1.150.0' }  # verification reads the exe resource
         Mock Get-Content { return $global:vscodeMarkerVersion }
         Mock Invoke-WebRequest { throw 'offline must not download' }
         Mock Move-Item { }
@@ -167,6 +171,30 @@ Describe 'steps/vscode.ps1' {
         $global:capturedInstallerArgs | Should -Match '/VERYSILENT'
         Should -Invoke Get-RedirectLocation -Exactly -Times 0
         Should -Invoke Invoke-WebRequest -Exactly -Times 0
+    }
+
+    It 'throws when the installer exits 0 but the exe never landed' {
+        # The marker is this step's only record of what is installed; writing it
+        # without the exe would make every later run re-install forever.
+        Mock Get-RedirectLocation {
+            return 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/abc/VSCodeUserSetup-x64-1.150.0.exe'
+        }
+        Mock Test-Path {
+            param([Parameter(Position=0)]$Path)
+            if ($Path -like '*Code.exe') { return $false }  # wrong install location: exe missing
+            return $false
+        }
+        Mock Invoke-WebRequest { }
+        Mock Move-Item { }
+        Mock Start-Process {
+            param($FilePath, $ArgumentList, $Wait, $PassThru)
+            [pscustomobject]@{ ExitCode = 0 }
+        }
+        Mock Out-File { throw 'the marker must not be written when verification fails' }
+
+        { & (Join-Path $PSScriptRoot '..\steps\vscode.ps1') } |
+            Should -Throw '*Code.exe is missing*'
+        Should -Invoke Out-File -Exactly -Times 0
     }
 
     It 'offline mode skips when no staged VS Code release is recorded' {

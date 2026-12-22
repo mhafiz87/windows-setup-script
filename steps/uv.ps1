@@ -43,13 +43,23 @@ try {
     Write-Log -Level WARN -Message "Release lookup failed, keeping installed uv $installed - skipping update: $($_.Exception.Message)"
 }
 
+# --- Install or upgrade uv ---
+# Parse first: an unparseable tag nulls $releaseInfo so the guard below treats
+# it exactly like a failed lookup.
+$latestVersion = $null
+if ($releaseInfo) {
+    $latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+    if (-not $latestVersion) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+        $releaseInfo = $null
+    }
+}
+
 if (-not $releaseInfo -and -not $installed) {
     throw 'Cannot proceed: uv is not installed and no release was resolved.'
 }
 
-# --- Install or upgrade uv ---
 if ($releaseInfo) {
-    $latestVersion = [version]$releaseInfo.TagName
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
     if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
@@ -59,8 +69,10 @@ if ($releaseInfo) {
             Write-Log -Message "uv $installed is older than $latestVersion - upgrading."
         }
 
+        # The asset name carries no version; key the cache by version so a new
+        # release is a cache miss instead of a reuse of the old zip.
         $zipPath = Join-Path $setupDir $releaseInfo.AssetName
-        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath -VersionKey $latestVersion.ToString()
 
         if ($global:WindowsSetupDownloadOnly) {
             Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
@@ -113,5 +125,17 @@ if ($LASTEXITCODE -ne 0) {
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw 'python is not on PATH after uv python install --default.'
 }
-Write-Log -Message "uv now: $(uv --version)"
+$uvVersionOut = uv --version
+if ($latestVersion -and $uvVersionOut -match '(\d+\.\d+\.\d+)') {
+    $uvNow = [version]$Matches[1]
+    if ($uvNow -lt $latestVersion) {
+        Write-Log -Level WARN -Message "uv reports $uvNow, expected $latestVersion."
+    }
+    else {
+        Write-Log -Message "uv: $uvNow"
+    }
+}
+else {
+    Write-Log -Message "uv now: $uvVersionOut"
+}
 Write-Log -Message "python now: $(python --version)"

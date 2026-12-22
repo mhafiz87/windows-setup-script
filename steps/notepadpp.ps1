@@ -35,14 +35,22 @@ try {
     Write-Log -Level WARN -Message "Release lookup failed, keeping installed Notepad++ $installed - skipping: $($_.Exception.Message)"
 }
 
+# Parse first: an unparseable tag nulls $releaseInfo so the guard below treats
+# it exactly like a failed lookup.
+$latestVersion = $null
+if ($releaseInfo) {
+    $latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+    if (-not $latestVersion) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+        $releaseInfo = $null
+    }
+}
+
 if (-not $releaseInfo -and -not $installed) {
     throw 'Cannot proceed: Notepad++ is not installed and no release was resolved.'
 }
 
-$latestVersion = $null
 if ($releaseInfo) {
-    # Tags look like 'v8.9.9.1'; registry DisplayVersion matches after stripping v.
-    $latestVersion = [version]($releaseInfo.TagName -replace '^v', '')
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
     if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {

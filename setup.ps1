@@ -151,6 +151,15 @@ try {
 } finally {
     if (-not $Offline) {
         Write-StagedIndex
+        # Prune cached installers this run has superseded: for every staged
+        # key, delete setup\ files whose embedded version is older than the
+        # release just resolved. Runs after Write-StagedIndex so the tags it
+        # prunes against are the ones just persisted.
+        if ($global:WindowsSetupStagedIndex) {
+            foreach ($key in @($global:WindowsSetupStagedIndex.Keys)) {
+                Clear-SetupCache -Key $key
+            }
+        }
     }
 }
 

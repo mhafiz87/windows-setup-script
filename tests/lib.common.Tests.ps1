@@ -391,6 +391,44 @@ Describe 'steps/lib/common.ps1' {
                 $global:WindowsSetupOffline = $false
             }
         }
+
+        It 'version-keys the cache leaf when the asset name carries no version' {
+            # uv/fnm-style asset names have no version; without the key every
+            # later run would reuse the first download forever.
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-versionkey.log'
+            Mock Test-Path { return $false }
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Invoke-WebRequest {
+                param($OutFile)
+                Set-Content -Path $OutFile -Value '12345' -NoNewline
+                [pscustomobject]@{ Headers = @{ 'Content-Length' = '5' } }
+            }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/tool.zip' `
+                -DestinationPath (Join-Path $TestDrive 'tool.zip') -VersionKey '1.2.3'
+
+            Should -Invoke Move-Item -Exactly -Times 1 -ParameterFilter { $Destination -like '*1.2.3-tool.zip' }
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Downloaded 1\.2\.3-tool\.zip'
+        }
+
+        It 'keeps the cache leaf as-is when it already contains the version key' {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'download-versionkey-same.log'
+            Mock Test-Path { return $false }
+            Mock New-Item { }
+            Mock Move-Item { }
+            Mock Invoke-WebRequest {
+                param($OutFile)
+                Set-Content -Path $OutFile -Value '12345' -NoNewline
+                [pscustomobject]@{ Headers = @{ 'Content-Length' = '5' } }
+            }
+
+            Invoke-SetupDownload -Url 'https://example.invalid/Fake-2.0.0-64-bit.exe' `
+                -DestinationPath (Join-Path $TestDrive 'Fake-2.0.0-64-bit.exe') -VersionKey '2.0.0'
+
+            Should -Invoke Move-Item -Exactly -Times 1 -ParameterFilter { $Destination -like '*Fake-2.0.0-64-bit.exe' }
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Not -Match '2\.0\.0-Fake'
+        }
     }
 
     Describe 'Staged manifest' {
@@ -672,6 +710,28 @@ Describe 'steps/lib/common.ps1' {
         }
     }
 
+    Describe 'Get-SetupVersion' {
+        It 'extracts a dotted version from tags and file names' {
+            (Get-SetupVersion -Text 'v0.13.0').ToString() | Should -Be '0.13.0'
+            (Get-SetupVersion -Text 'jq-1.8.2').ToString() | Should -Be '1.8.2'
+            # Stops at the first non-digit segment: '-64-bit' and '.windows' are
+            # not part of the version.
+            (Get-SetupVersion -Text 'Git-2.56.1.2-64-bit.exe').ToString() | Should -Be '2.56.1.2'
+            (Get-SetupVersion -Text 'v2.56.1.2.windows.1').ToString() | Should -Be '2.56.1.2'
+            (Get-SetupVersion -Text '1.8.2-jq-windows-amd64.exe').ToString() | Should -Be '1.8.2'
+        }
+
+        It 'pads integer-only values like llama-swap tags' {
+            (Get-SetupVersion -Text 'v283').ToString() | Should -Be '283.0'
+            (Get-SetupVersion -Text 'llama-swap_284_windows_amd64.zip').ToString() | Should -Be '284.0'
+        }
+
+        It 'returns null when nothing parsable exists' {
+            Get-SetupVersion -Text 'nightly' | Should -BeNull
+            Get-SetupVersion -Text 'no-digits-here' | Should -BeNull
+        }
+    }
+
     Describe 'Get-SetupFileVersion' {
         It 'reads the version resource of an executable' {
             # Any signed Windows executable carries a version resource; cmd.exe
@@ -682,6 +742,135 @@ Describe 'steps/lib/common.ps1' {
 
         It 'returns null when the file is absent' {
             Get-SetupFileVersion -Path (Join-Path $TestDrive 'missing.exe') | Should -BeNull
+        }
+    }
+
+    Describe 'Install-SetupTree' {
+        BeforeEach {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'tree.log'
+            if (Test-Path $global:WindowsSetupLogPath) { Remove-Item $global:WindowsSetupLogPath -Force }
+        }
+
+        It 'moves the source tree into place when nothing is installed yet' {
+            $dest = Join-Path $TestDrive 'fresh\tool'
+            $src = Join-Path $TestDrive 'src-fresh'
+            New-Item -ItemType Directory -Path $src -Force | Out-Null
+            'x' | Set-Content (Join-Path $src 'tool.exe')
+
+            Install-SetupTree -SourceDir $src -Destination $dest
+
+            Test-Path (Join-Path $dest 'tool.exe') | Should -BeTrue
+            Test-Path $src | Should -BeFalse  # moved, not copied
+        }
+
+        It 'swaps the old tree aside and deletes the backup on upgrade' {
+            $dest = Join-Path $TestDrive 'swap\tool'
+            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+            'old' | Set-Content (Join-Path $dest 'old.txt')
+            $src = Join-Path $TestDrive 'src-swap'
+            New-Item -ItemType Directory -Path $src -Force | Out-Null
+            'new' | Set-Content (Join-Path $src 'new.txt')
+
+            Install-SetupTree -SourceDir $src -Destination $dest
+
+            Test-Path (Join-Path $dest 'new.txt') | Should -BeTrue
+            Test-Path (Join-Path $dest 'old.txt') | Should -BeFalse
+            Test-Path "$dest.old" | Should -BeFalse  # backup cleaned up
+        }
+
+        It 'rolls the old tree back when moving the new one fails' {
+            $dest = Join-Path $TestDrive 'rollback\tool'
+            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+            'old' | Set-Content (Join-Path $dest 'old.txt')
+            $src = Join-Path $TestDrive 'src-rollback'
+            New-Item -ItemType Directory -Path $src -Force | Out-Null
+
+            # The first Move-Item (old tree -> backup) succeeds; the second (new
+            # tree -> destination) fails, as a locked file would. Mock state lives
+            # in $global: because mock bodies run in their own scope.
+            $global:treeMoveCalls = 0
+            Mock Move-Item {
+                $global:treeMoveCalls++
+                if ($global:treeMoveCalls -eq 2) { throw 'the file is locked' }
+            }
+
+            { Install-SetupTree -SourceDir $src -Destination $dest } | Should -Throw '*locked*'
+
+            Test-Path (Join-Path $dest 'old.txt') | Should -BeTrue  # the old tree is back
+        }
+    }
+
+    Describe 'Cache pruning' {
+        BeforeEach {
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'prune.log'
+            if (Test-Path $global:WindowsSetupLogPath) { Remove-Item $global:WindowsSetupLogPath -Force }
+            $script:pruneDir = Join-Path $TestDrive 'cache'
+            New-Item -ItemType Directory -Path $script:pruneDir -Force | Out-Null
+        }
+
+        It 'maps staged keys to their cache filters' {
+            $cmake = Get-SetupCacheFilter -Key 'Kitware/CMake'
+            $cmake.Count | Should -Be 1
+            $cmake[0] | Should -Be 'cmake-*.zip'
+            (Get-SetupCacheFilter -Key 'unknown/key').Count | Should -Be 0
+            # 7zip is deliberately absent: its names compress the version
+            # ('7z2606-x64.msi' for tag '26.06') and can't be compared reliably.
+            (Get-SetupCacheFilter -Key 'ip7z/7zip').Count | Should -Be 0
+        }
+
+        It 'deletes cached installers older than the staged release' {
+            $global:WindowsSetupStagedIndex = [ordered]@{
+                'Kitware/CMake' = [pscustomobject]@{
+                    key = 'Kitware/CMake'; tag = 'v4.5.2'
+                    assetName = 'cmake-4.5.2-windows-x86_64.zip'; url = 'https://example.invalid/c'
+                }
+            }
+            'x' | Set-Content (Join-Path $script:pruneDir 'cmake-4.5.1.zip')  # older than the staged release
+            'x' | Set-Content (Join-Path $script:pruneDir 'cmake-4.5.2.zip')  # the staged release itself
+            'x' | Set-Content (Join-Path $script:pruneDir 'nvim-0.13.0.zip')  # another tool: never in scope
+
+            Clear-SetupCache -Key 'Kitware/CMake' -SetupDir $script:pruneDir
+
+            Test-Path (Join-Path $script:pruneDir 'cmake-4.5.1.zip') | Should -BeFalse
+            Test-Path (Join-Path $script:pruneDir 'cmake-4.5.2.zip') | Should -BeTrue
+            Test-Path (Join-Path $script:pruneDir 'nvim-0.13.0.zip') | Should -BeTrue
+            Get-Content $global:WindowsSetupLogPath -Raw | Should -Match 'Pruned stale cached installer: cmake-4\.5\.1\.zip'
+            $global:WindowsSetupStagedIndex = $null
+        }
+
+        It 'is a no-op for keys without filters and unknown keys' {
+            $global:WindowsSetupStagedIndex = [ordered]@{
+                'ip7z/7zip' = [pscustomobject]@{
+                    key = 'ip7z/7zip'; tag = '26.06'
+                    assetName = '7z2606-x64.msi'; url = 'https://example.invalid/7z'
+                }
+            }
+            'x' | Set-Content (Join-Path $script:pruneDir '7z2605-x64.msi')  # would be stale, but 7zip has no filter
+
+            Clear-SetupCache -Key 'ip7z/7zip' -SetupDir $script:pruneDir
+            Clear-SetupCache -Key 'some/unknown' -SetupDir $script:pruneDir
+
+            Test-Path (Join-Path $script:pruneDir '7z2605-x64.msi') | Should -BeTrue
+            $global:WindowsSetupStagedIndex = $null
+        }
+
+        It 'keeps files whose name carries no parsable version' {
+            # The legacy unversioned fnm cache entry must survive pruning (its
+            # name has no version to compare); a versioned older one goes.
+            $global:WindowsSetupStagedIndex = [ordered]@{
+                'Schniz/fnm' = [pscustomobject]@{
+                    key = 'Schniz/fnm'; tag = 'v1.39.0'
+                    assetName = 'fnm-windows.zip'; url = 'https://example.invalid/fnm'
+                }
+            }
+            'x' | Set-Content (Join-Path $script:pruneDir 'fnm-windows.zip')
+            'x' | Set-Content (Join-Path $script:pruneDir '1.38.0-fnm-windows.zip')
+
+            Clear-SetupCache -Key 'Schniz/fnm' -SetupDir $script:pruneDir
+
+            Test-Path (Join-Path $script:pruneDir 'fnm-windows.zip') | Should -BeTrue
+            Test-Path (Join-Path $script:pruneDir '1.38.0-fnm-windows.zip') | Should -BeFalse
+            $global:WindowsSetupStagedIndex = $null
         }
     }
 
@@ -758,7 +947,14 @@ Describe 'steps/lib/common.ps1' {
 
             Mock Invoke-RestMethod { Get-FakeZipRelease }
             Mock Get-SetupExeVersion { $global:releaseInstalledVersion }
-            Mock Invoke-SetupDownload { $global:releaseDownloaded = $DestinationPath }
+            # Mirror the real leaf naming: Invoke-SetupDownload version-keys the
+            # cache via -VersionKey, so tests record the name the download would
+            # actually use.
+            Mock Invoke-SetupDownload {
+                param($Url, $DestinationPath, $VersionKey)
+                $global:releaseDownloaded = Join-Path (Split-Path $DestinationPath -Parent) `
+                    (Get-SetupCacheLeaf -Leaf (Split-Path $DestinationPath -Leaf) -VersionKey $VersionKey)
+            }
             Mock Expand-SetupArchive {
                 param($Path, $DestinationPath)
                 New-Item -ItemType File -Path (Join-Path $DestinationPath $global:releaseSourceExe) -Force | Out-Null
@@ -835,6 +1031,36 @@ Describe 'steps/lib/common.ps1' {
             $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
             $log | Should -Match 'Release lookup failed'
             Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+        }
+
+        It 'keeps the installed copy when the release tag is unparseable' {
+            # 'treating as no release' must mean it: no download and no reinstall,
+            # but the PATH entry and shadow check still run.
+            $global:releaseInstalledVersion = [version]'1.2.3'
+            Mock Invoke-RestMethod {
+                @(
+                    [pscustomobject]@{
+                        tag_name   = 'not-a-version'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{
+                                name                 = 'tool-1.2.3-x86_64.zip'
+                                browser_download_url = 'https://example.invalid/tool'
+                            }
+                        )
+                    }
+                )
+            }
+            Mock Invoke-SetupDownload { throw 'no download when the tag is unparseable' }
+
+            Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match "Unparseable tag 'not-a-version'"
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 0
+            Should -Invoke Add-BinDirToUserPath -Exactly -Times 1
         }
 
         It 'throws when nothing is installed and no release resolves' {

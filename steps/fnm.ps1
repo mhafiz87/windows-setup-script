@@ -40,13 +40,23 @@ try {
     Write-Log -Level WARN -Message "Release lookup failed, keeping installed fnm $installed - skipping update: $($_.Exception.Message)"
 }
 
+# --- Install or upgrade fnm ---
+# Parse first: an unparseable tag nulls $releaseInfo so the guard below treats
+# it exactly like a failed lookup.
+$latestVersion = $null
+if ($releaseInfo) {
+    $latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+    if (-not $latestVersion) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+        $releaseInfo = $null
+    }
+}
+
 if (-not $releaseInfo -and -not $installed) {
     throw 'Cannot proceed: fnm is not installed and no release was resolved.'
 }
 
-# --- Install or upgrade fnm ---
 if ($releaseInfo) {
-    $latestVersion = [version]($releaseInfo.TagName -replace '^v', '')
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
     if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
@@ -56,8 +66,10 @@ if ($releaseInfo) {
             Write-Log -Message "fnm $installed is older than $latestVersion - upgrading."
         }
 
+        # The asset name carries no version; key the cache by version so a new
+        # release is a cache miss instead of a reuse of the old zip.
         $zipPath = Join-Path $setupDir $releaseInfo.AssetName
-        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $zipPath -VersionKey $latestVersion.ToString()
 
         if ($global:WindowsSetupDownloadOnly) {
             Write-Log -Message "download-only: fetched $($releaseInfo.AssetName), not extracting."
@@ -108,4 +120,16 @@ foreach ($profilePath in $profilePaths) {
 }
 
 # --- Verify ---
-Write-Log -Message "fnm now: $(fnm --version)"
+$fnmVersionOut = fnm --version
+if ($latestVersion -and $fnmVersionOut -match '(\d+\.\d+\.\d+)') {
+    $fnmNow = [version]$Matches[1]
+    if ($fnmNow -lt $latestVersion) {
+        Write-Log -Level WARN -Message "fnm reports $fnmNow, expected $latestVersion."
+    }
+    else {
+        Write-Log -Message "fnm: $fnmNow"
+    }
+}
+else {
+    Write-Log -Message "fnm now: $fnmVersionOut"
+}

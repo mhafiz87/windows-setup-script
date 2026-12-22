@@ -97,6 +97,18 @@ if ($latestVersion) {
                 throw "VS Code installer exited with $($proc.ExitCode)."
             }
 
+            # Verify the exe actually landed before recording the version: the
+            # marker is this step's only record of what is installed, and a
+            # wrong install location would re-install on every later run.
+            $codeExe = Join-Path $vsCodeRoot 'Code.exe'
+            if (-not (Test-Path $codeExe)) {
+                throw "VS Code installer exited 0 but $codeExe is missing."
+            }
+            $exeVersion = Get-SetupFileVersion -Path $codeExe
+            if ($exeVersion -and $latestVersion -and $exeVersion -ne $latestVersion) {
+                Write-Log -Level WARN -Message "VS Code reports $exeVersion, expected $latestVersion."
+            }
+
             New-Item -ItemType Directory -Path $vsCodeRoot -Force | Out-Null
             $latestVersion.ToString() | Out-File -FilePath $markerPath -Encoding ascii
             Write-Log -Message "Installed VS Code $latestVersion to $vsCodeRoot"

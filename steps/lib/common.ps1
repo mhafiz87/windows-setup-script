@@ -322,6 +322,72 @@ function Get-StagedEntry {
     return $null
 }
 
+function Get-SetupCacheFilter {
+    param(
+        [Parameter(Mandatory)][string]$Key   # staged key: GitHub repo or app name
+    )
+
+    # Filename filters identifying a step's cached installers in setup\, so a
+    # run can prune the ones older than the release it resolved. 7zip is absent
+    # on purpose - its names compress the version without dots ('7z2606-x64.msi'
+    # for tag '26.06') and can't be compared reliably; vs_buildtools' bootstrapper
+    # and component layout are unversioned by design and never pruned.
+    $table = @{
+        'notepad-plus-plus/notepad-plus-plus' = @('npp.*.Installer.x64.msi', 'npp.*.Installer.arm64.exe')
+        'git-for-windows/git'                 = @('Git-*-64-bit.exe', 'Git-*-arm64.exe')
+        'astral-sh/uv'                        = @('*uv-*-pc-windows-msvc.zip')
+        'Schniz/fnm'                          = @('*fnm-windows.zip')
+        'Kitware/CMake'                       = @('cmake-*.zip')
+        'neovim/neovim'                       = @('nvim-*.zip')
+        'ffmpeg'                              = @('ffmpeg-release-full-*.7z')
+        'obsidianmd/obsidian-releases'        = @('Obsidian-*.exe')
+        'mostlygeek/llama-swap'               = @('llama-swap_*.zip')
+        'sharkdp/bat'                         = @('bat-*.zip')
+        'BurntSushi/ripgrep'                  = @('ripgrep-*.zip')
+        'junegunn/fzf'                        = @('fzf-*.zip')
+        'cli/cli'                             = @('gh_*.zip')
+        'jqlang/jq'                           = @('*-jq-windows-amd64.exe', '*-jq-windows-arm64.exe')
+        'Goldziher/basemind'                  = @('basemind-*.zip')
+        'PowerShell/PowerShell'               = @('PowerShell-*-win-x64.msi', 'PowerShell-*-win-arm64.msi')
+        'vscode'                              = @('VSCodeUserSetup-*.exe')
+        'chrome'                              = @('chrome-*.msi')
+        'brave'                               = @('brave-*.exe')
+        'vlc'                                 = @('vlc-*.msi')
+    }
+    if ($table.Contains($Key)) { return ,$table[$Key] }
+    return ,@()
+}
+
+function Clear-SetupCache {
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        # Tests point this at $TestDrive; the default is the real setup\ dir
+        # (same derivation as the staged manifest).
+        [string]$SetupDir = (Split-Path (Get-StagedManifestPath) -Parent)
+    )
+
+    # Prune the cached installers a staged key no longer needs: files whose
+    # embedded version is older than the release this run resolved. The staged
+    # tag is the run's authoritative 'latest', so no extra lookups happen here.
+    $entry = Get-StagedEntry -Key $Key
+    if (-not $entry) { return }
+    $filters = Get-SetupCacheFilter -Key $Key
+    if (-not $filters -or $filters.Count -eq 0) { return }
+
+    $keepVersion = Get-SetupVersion -Text "$($entry.tag)"
+    if (-not $keepVersion) { return }
+
+    foreach ($filter in $filters) {
+        Get-ChildItem -Path $SetupDir -Filter $filter -File -ErrorAction SilentlyContinue | ForEach-Object {
+            $fileVersion = Get-SetupVersion -Text $_.Name
+            if ($fileVersion -and $fileVersion -lt $keepVersion) {
+                Remove-Item $_.FullName -Force
+                Write-Log -Message "Pruned stale cached installer: $($_.Name) ($fileVersion < $keepVersion)"
+            }
+        }
+    }
+}
+
 function Test-SkipSentinel {
     # Invoke-SetupDownload's offline guard sets the flag before throwing; the
     # setup.ps1 step loop consumes it to skip the step and continue the run.
@@ -332,16 +398,39 @@ function Test-SkipSentinel {
     return $false
 }
 
+function Get-SetupCacheLeaf {
+    param(
+        [Parameter(Mandatory)][string]$Leaf,
+        [string]$VersionKey
+    )
+
+    # Version-keyed cache naming: when the file name doesn't already carry the
+    # version, prefix it, so a new release is a cache miss instead of a reuse of
+    # the old file. Upstream assets for uv, fnm and jq carry no version at all.
+    if ($VersionKey -and -not $Leaf.Contains($VersionKey)) {
+        return '{0}-{1}' -f $VersionKey, $Leaf
+    }
+    return $Leaf
+}
+
 function Invoke-SetupDownload {
     param(
         [Parameter(Mandatory)][string]$Url,
         [Parameter(Mandatory)][string]$DestinationPath,
-        [int]$TimeoutSec = 120
+        [int]$TimeoutSec = 120,
+        # When set, the cache leaf is version-keyed via Get-SetupCacheLeaf:
+        # an asset name without the version would otherwise be reused by every
+        # later run, installing the same old bytes forever.
+        [string]$VersionKey
     )
 
     # Cache by filename (which embeds the version); .part keeps the final name
     # reserved for complete files only.
     $leaf = Split-Path $DestinationPath -Leaf
+    $leaf = Get-SetupCacheLeaf -Leaf $leaf -VersionKey $VersionKey
+    if ($leaf -ne (Split-Path $DestinationPath -Leaf)) {
+        $DestinationPath = Join-Path (Split-Path $DestinationPath -Parent) $leaf
+    }
     if (Test-Path $DestinationPath) {
         Write-Log -Message "Using cached installer: $leaf"
         return
@@ -411,6 +500,39 @@ function Expand-SetupArchive {
     }
 }
 
+function Install-SetupTree {
+    param(
+        [Parameter(Mandatory)][string]$SourceDir,   # fully extracted in TEMP, validated by the caller
+        [Parameter(Mandatory)][string]$Destination  # final per-user install root
+    )
+
+    # Swap the old tree aside before moving the new one in. Deleting first
+    # destroys a working install when the move then fails on locked files (a
+    # running tool, an AV scan); a same-volume rename is atomic, and a failed
+    # move rolls the old tree back into place.
+    New-Item -ItemType Directory -Path (Split-Path $Destination -Parent) -Force | Out-Null
+    if (-not (Test-Path $Destination)) {
+        Move-Item -Path $SourceDir -Destination $Destination
+        return
+    }
+
+    $backup = "$Destination.old"
+    if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
+    Move-Item -Path $Destination -Destination $backup
+    try {
+        Move-Item -Path $SourceDir -Destination $Destination
+    } catch {
+        $moveError = $_
+        try {
+            Move-Item -Path $backup -Destination $Destination -Force
+        } catch {
+            Write-Log -Level WARN -Message "Rollback of $Destination failed ($($_.Exception.Message)); the previous tree is kept at $backup."
+        }
+        throw $moveError
+    }
+    Remove-Item $backup -Recurse -Force
+}
+
 function Install-MsiSilently {
     param(
         [Parameter(Mandatory)][string]$MsiPath,
@@ -476,7 +598,11 @@ function Invoke-SetupRequest {
     param(
         [Parameter(Mandatory)][string]$Uri,
         [Parameter(Mandatory)][string]$Description,  # logged when an attempt fails
-        [int]$TimeoutSec = 60
+        [int]$TimeoutSec = 60,
+        # Return the body verbatim as text. Invoke-RestMethod parses by content
+        # type: gyan.dev's .ver file ('8.0') comes back as [double] on 5.1,
+        # which stringifies to '8' and loses the version the caller needs.
+        [switch]$Raw
     )
 
     # Version lookups hit the same flaky hosts as the downloads, so they get the
@@ -487,6 +613,10 @@ function Invoke-SetupRequest {
         # GitHub and gyan.dev reject pre-TLS 1.2; 5.1's default can lag on locked-down machines.
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         try {
+            if ($Raw) {
+                return (Invoke-WebRequest -UseBasicParsing -Uri $Uri `
+                    -Headers @{ 'User-Agent' = 'windows-setup-script' } -TimeoutSec $TimeoutSec).Content
+            }
             return Invoke-RestMethod -UseBasicParsing -Uri $Uri `
                 -Headers @{ 'User-Agent' = 'windows-setup-script' } -TimeoutSec $TimeoutSec
         } catch {
@@ -555,6 +685,23 @@ function ConvertTo-SetupVersion {
     return [version]$Text
 }
 
+function Get-SetupVersion {
+    param(
+        [Parameter(Mandatory)][string]$Text
+    )
+
+    # Pull the first version out of a release tag or cache file name ('v0.13.0',
+    # 'jq-1.8.2', 'Git-2.56.1.2-64-bit.exe', 'llama-swap_284_windows_amd64.zip').
+    # A dotted run wins and stops at the first non-digit segment (so a git tag's
+    # '.windows.1' suffix doesn't leak in); integer-only tags fall back to
+    # ConvertTo-SetupVersion's padding. $null when nothing parsable exists, so
+    # callers WARN and skip instead of a bare [version] cast that throws on an
+    # unexpected tag shape.
+    if ($Text -match '(\d+(?:\.\d+)+)') { return [version]$Matches[1] }
+    if ($Text -match '(\d+)') { return ConvertTo-SetupVersion -Text $Matches[1] }
+    return $null
+}
+
 function Get-SetupExeVersion {
     param(
         [Parameter(Mandatory)][string]$ExePath,
@@ -617,10 +764,14 @@ function Install-SetupReleaseExe {
     }
 
     $latestVersion = $null
+    $tagVersion = $null
     if ($releaseInfo -and $releaseInfo.TagName -match $VersionPattern) {
         # Tags differ per repo ('v0.75.0', 'jq-1.8.2', '16.0.0', 'v283'); the
-        # version is the leading number in all of them.
-        $latestVersion = ConvertTo-SetupVersion -Text $Matches[1]
+        # version is the leading number in all of them. The matched text is kept
+        # verbatim as the cache key so version-keyed names match the tag's own
+        # digits (llama-swap's 'v283' stays '283', not the padded '283.0').
+        $tagVersion = $Matches[1]
+        $latestVersion = ConvertTo-SetupVersion -Text $tagVersion
         Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
     } elseif ($releaseInfo) {
         Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
@@ -632,22 +783,21 @@ function Install-SetupReleaseExe {
 
     if ($latestVersion -and $installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
         Write-Log -Message "$CommandName $installed is up to date (latest: $latestVersion) - nothing to do."
-    } elseif ($releaseInfo) {
+    } elseif ($releaseInfo -and $latestVersion) {
+        # An unparseable tag above already warned and left $latestVersion null;
+        # downloading anyway would reinstall the same bytes on every run.
         if ($installed -and $installed -lt $latestVersion) {
             Write-Log -Message "$CommandName $installed is older than $latestVersion - upgrading."
         }
 
         # Cache by version. jq's asset names carry no version, and an unversioned
         # cache entry would be reused by every later run.
-        $cacheLeaf = $releaseInfo.AssetName
-        if ($cacheLeaf -notmatch $VersionPattern) {
-            $cacheLeaf = '{0}-{1}' -f $latestVersion, $cacheLeaf
-        }
-        $downloadPath = Join-Path $setupDir $cacheLeaf
-        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $downloadPath
+        $downloadPath = Join-Path $setupDir $releaseInfo.AssetName
+        Invoke-SetupDownload -Url $releaseInfo.DownloadUrl -DestinationPath $downloadPath -VersionKey $tagVersion
 
         if ($global:WindowsSetupDownloadOnly) {
-            Write-Log -Message "download-only: fetched $cacheLeaf, not extracting."
+            $cachedLeaf = Get-SetupCacheLeaf -Leaf (Split-Path $downloadPath -Leaf) -VersionKey $tagVersion
+            Write-Log -Message "download-only: fetched $cachedLeaf, not extracting."
         } else {
             New-Item -ItemType Directory -Path $binDir -Force | Out-Null
             if ($releaseInfo.AssetName -like '*.zip') {

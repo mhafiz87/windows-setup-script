@@ -35,14 +35,23 @@ try {
     Write-Log -Level WARN -Message "Release lookup failed, keeping installed 7-Zip $installed - skipping: $($_.Exception.Message)"
 }
 
+# Parse first: an unparseable tag nulls $releaseInfo so the guard below treats
+# it exactly like a failed lookup.
+$latestVersion = $null
+if ($releaseInfo) {
+    # Tags look like '26.06' (no v prefix), matching registry DisplayVersion.
+    $latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+    if (-not $latestVersion) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+        $releaseInfo = $null
+    }
+}
+
 if (-not $releaseInfo -and -not $installed) {
     throw 'Cannot proceed: 7-Zip is not installed and no release was resolved.'
 }
 
-$latestVersion = $null
 if ($releaseInfo) {
-    # Tags look like '26.06' (no v prefix), matching registry DisplayVersion.
-    $latestVersion = [version]$releaseInfo.TagName
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
     if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {

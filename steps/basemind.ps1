@@ -40,14 +40,22 @@ try {
     Write-Log -Level WARN -Message "Release lookup failed, keeping installed basemind $installed - skipping update: $($_.Exception.Message)"
 }
 
+# Parse first: an unparseable tag nulls $releaseInfo so the guard below treats
+# it exactly like a failed lookup.
+$latestVersion = $null
+if ($releaseInfo) {
+    $latestVersion = Get-SetupVersion -Text $releaseInfo.TagName
+    if (-not $latestVersion) {
+        Write-Log -Level WARN -Message "Unparseable tag '$($releaseInfo.TagName)' - treating as no release."
+        $releaseInfo = $null
+    }
+}
+
 if (-not $releaseInfo -and -not $installed) {
     throw 'Cannot proceed: basemind is not installed and no release was resolved.'
 }
 
-$latestVersion = $null
 if ($releaseInfo) {
-    # Tags look like 'v0.34.0'; strip the v prefix.
-    $latestVersion = [version]($releaseInfo.TagName -replace '^v', '')
     Write-Log -Message "Resolved release: $($releaseInfo.TagName) ($($releaseInfo.AssetName))"
 
     if ($installed -and $installed -ge $latestVersion -and -not $global:WindowsSetupForceDownload) {
@@ -74,9 +82,7 @@ if ($releaseInfo) {
                 if (-not (Test-Path (Join-Path $extractDir 'basemind.exe'))) {
                     throw "Expected basemind.exe not found in $($releaseInfo.AssetName)"
                 }
-                if (Test-Path $basemindRoot) { Remove-Item $basemindRoot -Recurse -Force }
-                New-Item -ItemType Directory -Path (Split-Path $basemindRoot -Parent) -Force | Out-Null
-                Move-Item -Path $extractDir -Destination $basemindRoot -Force
+                Install-SetupTree -SourceDir $extractDir -Destination $basemindRoot
                 Write-Log -Message "Installed basemind $latestVersion to $basemindRoot"
             } finally {
                 Remove-Item $extractDir -Recurse -Force -ErrorAction SilentlyContinue

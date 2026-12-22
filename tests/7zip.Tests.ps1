@@ -53,6 +53,33 @@ Describe 'steps/7zip.ps1' {
         Should -Invoke Start-Process -Exactly -Times 0
     }
 
+    It 'keeps the installed version and warns when the release tag is unparseable' {
+        # A bare [version] cast would throw on an unexpected tag shape; the step
+        # must WARN, keep the working install, and download nothing.
+        Mock Invoke-RestMethod {
+            @(
+                [pscustomobject]@{
+                    tag_name   = 'nightly'
+                    prerelease = $false
+                    draft      = $false
+                    assets     = @(
+                        [pscustomobject]@{ name = '7z2606-x64.msi'; browser_download_url = 'https://example.invalid/7z-x64' }
+                    )
+                }
+            )
+        }
+        Mock Invoke-WebRequest { throw 'download must not happen when the tag is unparseable' }
+        Mock Start-Process { throw 'install must not happen when the tag is unparseable' }
+
+        & (Join-Path $PSScriptRoot '..\steps\7zip.ps1')
+
+        $log = Get-Content $global:zipStepLog -Raw
+        $log | Should -Match "Unparseable tag 'nightly'"
+        $log | Should -Match '7-Zip: 26\.6'  # verification still reports the installed version
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
+
     It 'upgrades 7-Zip via the MSI when older' {
         $global:zipFirstVersion = '26.04'
         $global:zipLaterVersion = '26.06'

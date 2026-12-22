@@ -125,4 +125,23 @@ Describe 'setup.ps1' {
         & $script:setupPs1 -Offline -Exclude $script:stepNames
         Should -Invoke Write-StagedIndex -Exactly -Times 1
     }
+
+    It 'prunes the cache for every staged key after a normal run but never when offline' {
+        Mock Write-StagedIndex { }
+        Mock Clear-SetupCache { }
+        # Two staged entries as a resolved run would leave behind; Read-StagedIndex
+        # is mocked so the run loads them instead of the (absent) test manifest.
+        Mock Read-StagedIndex {
+            $global:WindowsSetupStagedIndex = [ordered]@{
+                'fake/repo'  = [pscustomobject]@{ key = 'fake/repo';  tag = 'v1.0.0'; assetName = 'a.zip'; url = 'u' }
+                'fake/other' = [pscustomobject]@{ key = 'fake/other'; tag = 'v2.0.0'; assetName = 'b.zip'; url = 'u' }
+            }
+        }
+
+        & $script:setupPs1 -DownloadOnly -Exclude $script:stepNames
+        Should -Invoke Clear-SetupCache -Exactly -Times 2  # once per staged key
+
+        & $script:setupPs1 -Offline -Exclude $script:stepNames
+        Should -Invoke Clear-SetupCache -Exactly -Times 2  # offline never prunes
+    }
 }
