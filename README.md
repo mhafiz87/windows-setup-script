@@ -66,6 +66,7 @@ Steps are re-runnable and skip what is already installed. Downloaded installers 
 | 24 | `steps/chrome.ps1` | Chrome, latest stable (machine-wide enterprise MSI; version from the winget manifest, fixed per-arch MSI URL; Google Update keeps the browser current between runs) | Machine-wide (`Program Files\Google\Chrome`) | UAC |
 | 25 | `steps/brave.ps1` | Brave, latest stable (machine-wide standalone exe from GitHub releases via the winget manifest, `/silent /install`; a per-user copy is flagged and left untouched) | Machine-wide (`Program Files\BraveSoftware`) | UAC |
 | 26 | `steps/github-cli.ps1` | GitHub CLI (`gh`), latest release; `gh.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
+| 27 | `steps/basemind.ps1` | basemind, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); full tree extracted to `~\.local\basemind` (the exe loads its sibling DLLs from beside itself), dir on PATH; installed version read from `basemind --version`; other copies flagged in log | Per-user (`~\.local\basemind`) | None |
 
 ## Tests
 

@@ -59,6 +59,7 @@ $steps = @(
     'steps\chrome.ps1'
     'steps\brave.ps1'
     'steps\github-cli.ps1'
+    'steps\basemind.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
