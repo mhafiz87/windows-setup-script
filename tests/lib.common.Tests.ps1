@@ -513,6 +513,22 @@ Describe 'steps/lib/common.ps1' {
             $entry.url | Should -Be 'https://example.invalid/1'
         }
 
+        It 'round-trips multiple entries through staged.json' {
+            # Regression (5.1): a multi-element manifest is a JSON array there,
+            # and ConvertFrom-Json emits it as one pipeline object - @(pipeline)
+            # nested it into a single array-keyed entry, corrupting the next
+            # write. A single-entry manifest is a bare object and never hits it.
+            Mock Get-StagedManifestPath { Join-Path $TestDrive 'staged-multi.json' }
+            Register-StagedEntry -Key 'fake/repo' -Tag 'v1.0.0' -AssetName 'Fake-1.0.0.exe' -Url 'https://example.invalid/1'
+            Register-StagedEntry -Key 'fake/other' -Tag 'v2.0.0' -AssetName 'Other-2.0.0.exe' -Url 'https://example.invalid/2'
+            Write-StagedIndex
+            $global:WindowsSetupStagedIndex = $null
+            Read-StagedIndex
+            $global:WindowsSetupStagedIndex.Count | Should -Be 2
+            (Get-StagedEntry -Key 'fake/repo').tag | Should -Be 'v1.0.0'
+            (Get-StagedEntry -Key 'fake/other').tag | Should -Be 'v2.0.0'
+        }
+
         It 'upserts by key instead of duplicating' {
             Register-StagedEntry -Key 'fake/repo' -Tag 'v1' -AssetName 'a.exe' -Url 'https://example.invalid/1'
             Register-StagedEntry -Key 'fake/repo' -Tag 'v2' -AssetName 'b.exe' -Url 'https://example.invalid/2'

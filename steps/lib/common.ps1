@@ -292,8 +292,12 @@ function Read-StagedIndex {
     $manifestPath = Get-StagedManifestPath
     if (-not (Test-Path $manifestPath)) { return }
     try {
-        $entries = @(Get-Content $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json)
-        foreach ($entry in $entries) {
+        # Assign before wrapping: 5.1 emits a multi-element JSON array from
+        # ConvertFrom-Json as one pipeline object, so @(pipeline) would nest
+        # the whole manifest into a single array-keyed entry; @() on the
+        # variable enumerates it in both shells.
+        $parsed = Get-Content $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json
+        foreach ($entry in @($parsed)) {
             if ($entry.key -and $entry.tag -and $entry.assetName -and $entry.url) {
                 $global:WindowsSetupStagedIndex[$entry.key] = $entry
             }
