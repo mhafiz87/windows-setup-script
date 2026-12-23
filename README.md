@@ -26,7 +26,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 
 Valid `-Exclude` values are the step names — the step file names from the [Steps](#steps) table without extension:
 
-`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`
+`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`
 
 `-DownloadOnly` is useful for pre-staging or verifying downloads before committing; the cache is keyed by version, so re-runs reuse what they already fetched:
 
@@ -127,6 +127,7 @@ flowchart TD
 | 27 | `steps/basemind.ps1` | basemind, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); full tree extracted to `~\.local\basemind` (the exe loads its sibling DLLs from beside itself), dir on PATH; installed version read from `basemind --version`; other copies flagged in log | Per-user (`~\.local\basemind`) | None |
 | 28 | `steps/esptool.ps1` | esptool (Espressif), latest release zip — PyInstaller tree with four self-contained exes (`esptool`, `espefuse`, `espsecure`, `esp_rfc2217_server`); x64 only (no Windows arm64 asset — ARM64 runs it under emulation); full tree extracted to `~\.local\esptool`, dir on PATH; installed version tracked in a marker file (the CLI has no `--version`); other esptool copies flagged in log | Per-user (`~\.local\esptool`) | None |
 | 29 | `steps/git-cliff.ps1` | git-cliff, latest release zip; single `git-cliff.exe` copied into `~\.local\bin` (native x64 and arm64 MSVC builds picked per architecture; the zip's completions/mangen generator exes stay behind) | Per-user (`~\.local\bin`) | None |
+| 30 | `steps/ruff.ps1` | ruff, latest release zip; single `ruff.exe` copied into `~\.local\bin` (native x64 and arm64 MSVC builds picked per architecture; version from `ruff --version`, no marker file) | Per-user (`~\.local\bin`) | None |
 
 ## Tests
 

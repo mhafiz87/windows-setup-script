@@ -62,6 +62,7 @@ $steps = @(
     'steps\basemind.ps1'
     'steps\esptool.ps1'
     'steps\git-cliff.ps1'
+    'steps\ruff.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
