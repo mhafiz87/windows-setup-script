@@ -69,6 +69,7 @@ $steps = @(
     'steps\prek.ps1'
     'steps\shellcheck.ps1'
     'steps\emmylua-ls.ps1'
+    'steps\stylua.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
