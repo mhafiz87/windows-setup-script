@@ -137,6 +137,8 @@ flowchart TD
 | 37 | `steps/stylua.ps1` | stylua, latest release zip (native x64 and arm64 builds picked per architecture; asset names carry no version, so the cache leaf gets one); single `stylua.exe` copied into `~\.local\bin`; version from `stylua --version`, no marker file | Per-user (`~\.local\bin`) | None |
 | 38 | `steps/selene.ps1` | selene, latest release zip (x64 only — the `-light-` variant without Roblox support stays out, ARM64 runs it under emulation; asset name carries the version); single `selene.exe` copied into `~\.local\bin`; version from `selene --version`, no marker file | Per-user (`~\.local\bin`) | None |
 
+**Lua toolchain note:** if you use emmylua_ls's editor formatting alongside stylua, point `.emmyrc.json`'s `format.externalTool` at stylua so editor and CLI output agree.
+
 ## Tests
 
 Pester suite in `tests/` — logging, prompts, release resolution, and each step's idempotent skip paths, with installers mocked (CI never installs anything). GitHub Actions runs it under Windows PowerShell 5.1 and 7. Intentional lint deviations are documented in `analysis-settings.psd1`.
