@@ -279,6 +279,19 @@ Describe 'steps/lib/common.ps1' {
             $result.Excluded | Should -Be 'git'
         }
 
+        It 'splits comma- and space-separated names within one value' {
+            # -File hands '-Exclude git,vscode' over as one argument; the
+            # README promises comma- or space-separated names either way.
+            $result = Resolve-Exclusion -KnownNames @('git', 'vscode', 'jq') -Requested @('git,vscode', ' jq ')
+            $result.Cancelled | Should -BeFalse
+            $result.Excluded.Count | Should -Be 3
+            $result.Excluded[0] | Should -Be 'git'
+            $result.Excluded[1] | Should -Be 'vscode'
+            $result.Excluded[2] | Should -Be 'jq'
+            { Resolve-Exclusion -KnownNames @('git') -Requested 'git,bogus' } |
+                Should -Throw '*Unknown app(s)*'
+        }
+
         It 'throws on unknown names' {
             { Resolve-Exclusion -KnownNames @('git') -Requested @('bogus') } |
                 Should -Throw '*Unknown app(s)*'

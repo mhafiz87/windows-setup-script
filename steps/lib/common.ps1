@@ -177,7 +177,10 @@ function Resolve-Exclusion {
     # Cancelled (not an exception) so the caller can log and exit gracefully -
     # a $null sentinel would be ambiguous because the pipeline flattens an
     # empty @() to nothing.
-    $excluded = @($Requested | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    # Split on commas/whitespace too: powershell.exe -File hands -Exclude
+    # 'git,vscode' over as one argument, and the README promises
+    # comma- or space-separated names whichever way it was parsed.
+    $excluded = @($Requested | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ })
     $unknown = @($excluded | Where-Object { $_ -notin $KnownNames })
     if ($unknown.Count -gt 0) {
         throw "Unknown app(s) for -Exclude: $($unknown -join ', '). Valid names: $($KnownNames -join ', ')"
