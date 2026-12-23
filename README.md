@@ -26,7 +26,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 
 Valid `-Exclude` values are the step names — the step file names from the [Steps](#steps) table without extension:
 
-`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`, `clang-format`, `rumdl`
+`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`, `clang-format`, `rumdl`, `ryl`
 
 `-DownloadOnly` is useful for pre-staging or verifying downloads before committing; the cache is keyed by version, so re-runs reuse what they already fetched:
 
@@ -130,6 +130,7 @@ flowchart TD
 | 30 | `steps/ruff.ps1` | ruff, latest release zip; single `ruff.exe` copied into `~\.local\bin` (native x64 and arm64 MSVC builds picked per architecture; version from `ruff --version`, no marker file) | Per-user (`~\.local\bin`) | None |
 | 31 | `steps/clang-format.ps1` | clang-format (LLVM), newest release whose assets include a Windows build for the architecture (the latest release sometimes lacks x64); `.tar.xz` archive extracted to TEMP, single `clang-format.exe` copied into `~\.local\bin`; version from `clang-format --version`, no marker file | Per-user (`~\.local\bin`) | None |
 | 32 | `steps/rumdl.ps1` | rumdl, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); single `rumdl.exe` copied into `~\.local\bin`; version from `rumdl --version`, no marker file | Per-user (`~\.local\bin`) | None |
+| 33 | `steps/ryl.ps1` | ryl, latest release zip (native x64 and arm64 MSVC builds picked per architecture; asset names carry no version, so the cache leaf gets one); single `ryl.exe` copied into `~\.local\bin`; version from `ryl --version`, no marker file | Per-user (`~\.local\bin`) | None |
 
 ## Tests
 
