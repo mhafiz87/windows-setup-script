@@ -368,6 +368,7 @@ function Get-SetupCacheFilter {
         'chrome'                              = @('chrome-*.msi')
         'brave'                               = @('brave-*.exe')
         'vlc'                                 = @('vlc-*.msi')
+        'llvm/llvm-project'                   = @('clang+llvm-*-x86_64-pc-windows-msvc.tar.xz', 'clang+llvm-*-aarch64-pc-windows-msvc.tar.xz')
     }
     if ($table.Contains($Key)) { return ,$table[$Key] }
     return ,@()
@@ -904,7 +905,10 @@ function Install-SetupReleaseExe {
             Write-Log -Message "download-only: fetched $(Split-Path $downloadPath -Leaf), not extracting."
         } else {
             New-Item -ItemType Directory -Path $binDir -Force | Out-Null
-            if ($releaseInfo.AssetName -like '*.zip') {
+            # .tar.xz (LLVM's clang-format) goes through the same tar.exe path
+            # Expand-SetupArchive already uses for .7z; .tar.zst is not matched -
+            # tar.exe cannot read zstd, so no step may resolve one.
+            if ($releaseInfo.AssetName -like '*.zip' -or $releaseInfo.AssetName -like '*.tar.xz') {
                 $extractDir = Join-Path $env:TEMP ('exe-extract-' + [guid]::NewGuid().ToString('N'))
                 New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
                 try {

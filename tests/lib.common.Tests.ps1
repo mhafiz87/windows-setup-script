@@ -1060,6 +1060,10 @@ Describe 'steps/lib/common.ps1' {
             $opencode | Should -Contain '*-opencode-windows-x64.zip'
             $opencode | Should -Contain '*-opencode-windows-x64-baseline.zip'
             $opencode | Should -Contain '*-opencode-windows-arm64.zip'
+            $llvm = Get-SetupCacheFilter -Key 'llvm/llvm-project'
+            $llvm.Count | Should -Be 2
+            $llvm | Should -Contain 'clang+llvm-*-x86_64-pc-windows-msvc.tar.xz'
+            $llvm | Should -Contain 'clang+llvm-*-aarch64-pc-windows-msvc.tar.xz'
             (Get-SetupCacheFilter -Key 'unknown/key').Count | Should -Be 0
             # 7zip is deliberately absent: its names compress the version
             # ('7z2606-x64.msi' for tag '26.06') and can't be compared reliably.
@@ -1138,6 +1142,25 @@ Describe 'steps/lib/common.ps1' {
             Test-Path (Join-Path $script:pruneDir 'ffmpeg-release-full-8.0.7z') | Should -BeFalse
             $global:WindowsSetupStagedIndex = $null
         }
+
+        It 'prunes older clang-format archives against the staged release' {
+            # '.tar.xz': the extension strip leaves a digit-free '.tar' behind,
+            # so the version still parses from the middle of the name.
+            $global:WindowsSetupStagedIndex = [ordered]@{
+                'llvm/llvm-project' = [pscustomobject]@{
+                    key = 'llvm/llvm-project'; tag = 'llvmorg-23.1.7'
+                    assetName = 'clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz'; url = 'https://example.invalid/l'
+                }
+            }
+            'x' | Set-Content (Join-Path $script:pruneDir 'clang+llvm-23.1.6-x86_64-pc-windows-msvc.tar.xz')
+            'x' | Set-Content (Join-Path $script:pruneDir 'clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz')
+
+            Clear-SetupCache -Key 'llvm/llvm-project' -SetupDir $script:pruneDir
+
+            Test-Path (Join-Path $script:pruneDir 'clang+llvm-23.1.6-x86_64-pc-windows-msvc.tar.xz') | Should -BeFalse
+            Test-Path (Join-Path $script:pruneDir 'clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz') | Should -BeTrue
+            $global:WindowsSetupStagedIndex = $null
+        }
     }
 
     Describe 'Install-SetupReleaseExe' {
@@ -1156,6 +1179,24 @@ Describe 'steps/lib/common.ps1' {
                             [pscustomobject]@{
                                 name                 = 'tool-1.2.3-x86_64.zip'
                                 browser_download_url = 'https://example.invalid/tool'
+                            }
+                        )
+                    }
+                )
+            }
+
+            function Get-FakeTarRelease {
+                # LLVM style: 'llvmorg-' prefixed tag, the exe buried in a big
+                # .tar.xz toolchain archive; the version sits in tag and name.
+                @(
+                    [pscustomobject]@{
+                        tag_name   = 'llvmorg-1.2.3'
+                        prerelease = $false
+                        draft      = $false
+                        assets     = @(
+                            [pscustomobject]@{
+                                name                 = 'clang+llvm-1.2.3-x86_64-pc-windows-msvc.tar.xz'
+                                browser_download_url = 'https://example.invalid/llvm'
                             }
                         )
                     }
@@ -1262,6 +1303,27 @@ Describe 'steps/lib/common.ps1' {
             $global:releaseDownloaded | Should -BeLike '*tool-1.2.3-x86_64.zip'
             # Regression: extraction must read the cache file the download
             # wrote, not a stale unversioned name kept beside it.
+            $global:releaseExpandedFrom | Should -Be $global:releaseDownloaded
+        }
+
+        It 'installs the exe from a .tar.xz archive' {
+            # LLVM ships clang-format only inside the big clang+llvm toolchain
+            # archive; the helper must route .tar.xz through Expand-SetupArchive
+            # (tar.exe reads xz), not copy the archive bytes as the exe.
+            Mock Invoke-RestMethod { Get-FakeTarRelease }
+            $global:releaseSourceExe = 'clang-format.exe'
+
+            Install-SetupReleaseExe -Repo 'fake/llvm' -AssetPattern 'x86_64-pc-windows-msvc\.tar\.xz$' `
+                -TargetExe 'clang-format.exe' -CommandName 'clang-format' -SourceExe 'clang-format.exe'
+
+            $log = [System.IO.File]::ReadAllText($global:WindowsSetupLogPath)
+            $log | Should -Match 'Installed clang-format\.exe'
+            Should -Invoke Invoke-SetupDownload -Exactly -Times 1
+            Should -Invoke Expand-SetupArchive -Exactly -Times 1
+            $global:releaseCopied | Should -BeLike '*\.local\bin\clang-format.exe'
+            # The asset name carries the version, so the cache leaf keeps it as-is.
+            $global:releaseDownloaded | Should -BeLike '*clang+llvm-1.2.3-x86_64-pc-windows-msvc.tar.xz'
+            # Regression: extraction must read the cache file the download wrote.
             $global:releaseExpandedFrom | Should -Be $global:releaseDownloaded
         }
 
