@@ -126,6 +126,7 @@ flowchart TD
 | 26 | `steps/github-cli.ps1` | GitHub CLI (`gh`), latest release; `gh.exe` copied into `~\.local\bin`; other copies flagged in log | Per-user (`~\.local\bin`) | None |
 | 27 | `steps/basemind.ps1` | basemind, latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); full tree extracted to `~\.local\basemind` (the exe loads its sibling DLLs from beside itself), dir on PATH; installed version read from `basemind --version`; other copies flagged in log | Per-user (`~\.local\basemind`) | None |
 | 28 | `steps/esptool.ps1` | esptool (Espressif), latest release zip — PyInstaller tree with four self-contained exes (`esptool`, `espefuse`, `espsecure`, `esp_rfc2217_server`); x64 only (no Windows arm64 asset — ARM64 runs it under emulation); full tree extracted to `~\.local\esptool`, dir on PATH; installed version tracked in a marker file (the CLI has no `--version`); other esptool copies flagged in log | Per-user (`~\.local\esptool`) | None |
+| 29 | `steps/git-cliff.ps1` | git-cliff, latest release zip; single `git-cliff.exe` copied into `~\.local\bin` (native x64 and arm64 MSVC builds picked per architecture; the zip's completions/mangen generator exes stay behind) | Per-user (`~\.local\bin`) | None |
 
 ## Tests
 
