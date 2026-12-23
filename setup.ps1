@@ -64,6 +64,7 @@ $steps = @(
     'steps\git-cliff.ps1'
     'steps\ruff.ps1'
     'steps\clang-format.ps1'
+    'steps\rumdl.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
