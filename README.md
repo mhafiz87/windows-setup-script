@@ -26,7 +26,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 
 Valid `-Exclude` values are the step names — the step file names from the [Steps](#steps) table without extension:
 
-`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`, `clang-format`, `rumdl`, `ryl`, `prek`, `shellcheck`, `emmylua-ls`, `stylua`, `selene`
+`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`, `clang-format`, `rumdl`, `ryl`, `prek`, `shellcheck`, `emmylua-ls`, `stylua`, `selene`, `emmylua-check`
 
 `-DownloadOnly` is useful for pre-staging or verifying downloads before committing; the cache is keyed by version, so re-runs reuse what they already fetched:
 
@@ -136,6 +136,7 @@ flowchart TD
 | 36 | `steps/emmylua-ls.ps1` | emmylua_ls (EmmyLuaLs/emmylua-analyzer-rust), latest release zip (native x64 and arm64 builds picked per architecture; the `emmylua_ls-` prefix pins the language server against the release's other binaries; asset names carry no version, so the cache leaf gets one); single `emmylua_ls.exe` copied into `~\.local\bin`; version from `emmylua_ls --version`, no marker file | Per-user (`~\.local\bin`) | None |
 | 37 | `steps/stylua.ps1` | stylua, latest release zip (native x64 and arm64 builds picked per architecture; asset names carry no version, so the cache leaf gets one); single `stylua.exe` copied into `~\.local\bin`; version from `stylua --version`, no marker file | Per-user (`~\.local\bin`) | None |
 | 38 | `steps/selene.ps1` | selene, latest release zip (x64 only — the `-light-` variant without Roblox support stays out, ARM64 runs it under emulation; asset name carries the version); single `selene.exe` copied into `~\.local\bin`; version from `selene --version`, no marker file | Per-user (`~\.local\bin`) | None |
+| 39 | `steps/emmylua-check.ps1` | emmylua_check (EmmyLuaLs/emmylua-analyzer-rust), latest release zip (native x64 and arm64 builds picked per architecture; the `emmylua_check-` prefix pins the static analyzer against the release's other binaries; asset names carry no version, so the cache leaf gets one; own staged key so the shared release's steps don't overwrite each other); single `emmylua_check.exe` copied into `~\.local\bin`; version from `emmylua_check --version`, no marker file | Per-user (`~\.local\bin`) | None |
 
 **Lua toolchain note:** if you use emmylua_ls's editor formatting alongside stylua, point `.emmyrc.json`'s `format.externalTool` at stylua so editor and CLI output agree.
 

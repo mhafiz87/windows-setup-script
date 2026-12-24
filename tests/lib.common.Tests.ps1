@@ -839,6 +839,28 @@ Describe 'steps/lib/common.ps1' {
             $global:WindowsSetupStagedIndex = $null  # do not leak into siblings
         }
 
+        It 'records and serves a custom staged key alongside the repo key' {
+            $global:WindowsSetupStagedIndex = $null
+            Mock Invoke-RestMethod { Get-FakeReleaseResponse }
+            Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$' -StagedKey 'fake/tool' | Out-Null
+            $entry = Get-StagedEntry -Key 'fake/tool'
+            $entry.tag | Should -Be 'v2.0.0'
+            $entry.assetName | Should -Be 'Fake-2.0.0-64-bit.exe'
+            Get-StagedEntry -Key 'fake/repo' | Should -BeNull
+
+            $global:WindowsSetupOffline = $true
+            $global:WindowsSetupLogPath = Join-Path $TestDrive 'release-custom-key-offline.log'
+            Mock Invoke-RestMethod { throw 'offline must not hit the API' }
+            try {
+                $result = Get-NewestReleaseAsset -Repo 'fake/repo' -AssetPattern '-64-bit\.exe$' -StagedKey 'fake/tool'
+                $result.TagName | Should -Be 'v2.0.0'
+                $result.AssetName | Should -Be 'Fake-2.0.0-64-bit.exe'
+            } finally {
+                $global:WindowsSetupOffline = $false
+                $global:WindowsSetupStagedIndex = $null
+            }
+        }
+
         It 'uses the releases/latest fast path when its asset matches' {
             $global:WindowsSetupStagedIndex = $null
             Mock Invoke-RestMethod {
@@ -1318,6 +1340,26 @@ Describe 'steps/lib/common.ps1' {
             $log | Should -Match 'up to date'
             Should -Invoke Invoke-SetupDownload -Exactly -Times 0
             Should -Invoke Add-BinDirToUserPath -Exactly -Times 1
+        }
+
+        It 'passes a custom staged key to the release lookup' {
+            $global:releaseInstalledVersion = [version]'1.2.3'
+            Mock Get-NewestReleaseAsset {
+                [pscustomobject]@{
+                    TagName     = 'v1.2.3'
+                    AssetName   = 'tool-1.2.3-x86_64.zip'
+                    DownloadUrl = 'https://example.invalid/tool'
+                }
+            }
+            Mock Invoke-SetupDownload { throw 'no download on the skip path' }
+
+            Install-SetupReleaseExe -Repo 'fake/tool' -AssetPattern 'x86_64\.zip$' `
+                -TargetExe 'tool.exe' -CommandName 'tool' -SourceExe 'tool.exe' `
+                -StagedKey 'fake/tool'
+
+            Should -Invoke Get-NewestReleaseAsset -Exactly -Times 1 -ParameterFilter {
+                $StagedKey -eq 'fake/tool'
+            }
         }
 
         It 'installs the exe nested inside the archive' {

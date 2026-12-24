@@ -716,23 +716,28 @@ function Get-NewestReleaseAsset {
         [string]$Repo,          # e.g. 'PowerShell/PowerShell'
         [Parameter(Mandatory)]
         [string]$AssetPattern,  # regex matched against asset names
+        # Optional manifest key when several steps install different assets
+        # from one repo: the default key is the repo, which the next step's
+        # asset would overwrite.
+        [string]$StagedKey,
         [int]$PerPage = 30
     )
+    if (-not $StagedKey) { $StagedKey = $Repo }
 
     # Offline serves the staged release from the manifest instead of the network;
     # no entry means the app was never staged, so return $null (the step's
     # existing handling decides skip vs. fail).
     if ($global:WindowsSetupOffline) {
-        $staged = Get-StagedEntry -Key $Repo
+        $staged = Get-StagedEntry -Key $StagedKey
         if ($staged) {
-            Write-Log -Message "offline: using staged release for $Repo ($($staged.tag))."
+            Write-Log -Message "offline: using staged release for $StagedKey ($($staged.tag))."
             return [pscustomobject]@{
                 TagName     = $staged.tag
                 AssetName   = $staged.assetName
                 DownloadUrl = $staged.url
             }
         }
-        Write-Log -Level WARN -Message "offline: no staged release recorded for $Repo."
+        Write-Log -Level WARN -Message "offline: no staged release recorded for $StagedKey."
         # Nothing can be installed from: arm the skip sentinel so the callers'
         # 'Cannot proceed' throws reach setup.ps1's loop as WARN + skip (the
         # README's offline contract), not a dead run.
@@ -753,7 +758,7 @@ function Get-NewestReleaseAsset {
         if ($latest -isnot [array]) {
             $candidate = $latest.assets | Where-Object { $_.name -match $AssetPattern } | Select-Object -First 1
             if ($candidate) {
-                Register-StagedEntry -Key $Repo -Tag $latest.tag_name -AssetName $candidate.name -Url $candidate.browser_download_url
+                Register-StagedEntry -Key $StagedKey -Tag $latest.tag_name -AssetName $candidate.name -Url $candidate.browser_download_url
                 return [pscustomobject]@{
                     TagName     = $latest.tag_name
                     AssetName   = $candidate.name
@@ -774,7 +779,7 @@ function Get-NewestReleaseAsset {
         $candidate = $r.assets | Where-Object { $_.name -match $AssetPattern } | Select-Object -First 1
         if ($candidate) {
             # Record so a later -Offline run can serve this release from setup\.
-            Register-StagedEntry -Key $Repo -Tag $r.tag_name -AssetName $candidate.name -Url $candidate.browser_download_url
+            Register-StagedEntry -Key $StagedKey -Tag $r.tag_name -AssetName $candidate.name -Url $candidate.browser_download_url
             return [pscustomobject]@{
                 TagName     = $r.tag_name
                 AssetName   = $candidate.name
@@ -846,7 +851,10 @@ function Install-SetupReleaseExe {
         [string]$SourceExe,                           # exe inside a zip; unused for a bare exe
         # Must capture the version in group 1. The default covers x.y.z tags;
         # integer-tag repos (llama-swap: v283) pass '(\d+)'.
-        [string]$VersionPattern = '(\d+\.\d+(?:\.\d+)?)'
+        [string]$VersionPattern = '(\d+\.\d+(?:\.\d+)?)',
+        # Manifest key; defaults to the repo. Same-repo multi-binary steps pass
+        # their own key so their staged entries don't overwrite each other.
+        [string]$StagedKey
     )
 
     # Per-user install for tools that ship one self-contained executable: the exe
@@ -865,7 +873,7 @@ function Install-SetupReleaseExe {
     Write-Log -Message "Looking up the latest $CommandName release..."
     $releaseInfo = $null
     try {
-        $releaseInfo = Get-NewestReleaseAsset -Repo $Repo -AssetPattern $AssetPattern
+        $releaseInfo = Get-NewestReleaseAsset -Repo $Repo -AssetPattern $AssetPattern -StagedKey $StagedKey
         if (-not $releaseInfo) {
             Write-Log -Level WARN -Message "No $CommandName release asset matched."
         }
