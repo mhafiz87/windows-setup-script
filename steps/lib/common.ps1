@@ -376,6 +376,7 @@ function Get-SetupCacheFilter {
         'brave'                               = @('brave-*.exe')
         'vlc'                                 = @('vlc-*.msi')
         'llvm/llvm-project'                   = @('clang+llvm-*-x86_64-pc-windows-msvc.tar.xz', 'clang+llvm-*-aarch64-pc-windows-msvc.tar.xz')
+        'niXman/mingw-builds-binaries'        = @('mingw-gcc-*.7z')
     }
     if ($table.Contains($Key)) { return ,$table[$Key] }
     return ,@()

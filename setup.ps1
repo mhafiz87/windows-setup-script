@@ -75,6 +75,7 @@ $steps = @(
     'steps\emmylua-formatter.ps1'
     'steps\emmylua-doc-cli.ps1'
     'steps\markdown-oxide.ps1'
+    'steps\mingw-gcc.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
