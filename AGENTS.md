@@ -15,6 +15,7 @@ Tests: Pester suite in `tests/` (`Invoke-Pester tests`); CI runs it under PowerS
 ## Working style
 
 - **Verify before claiming done.** Run the tests, lint, or build and show the result. Done without evidence is not done.
+- **Commit / push flow after file-changing tasks.** After completing a task involving adding, modifying, or removing files: suggest a commit message (per `docs/git.md`), ask whether I approve it, and then — only after approval — ask whether I want to push to the remote. Commit and push only after their respective approvals.
 - **Ask when ambiguous.** When a requirement has two plausible readings, stop and ask instead of guessing.
 - **Minimal diffs.** Change only what the task requires. No drive-by refactors, renames, or cleanup.
 - **Plan first for big changes.** Propose the approach before multi-file or hard-to-reverse work.
