@@ -78,6 +78,7 @@ $steps = @(
     'steps\mingw-gcc.ps1'
     'steps\tree-sitter.ps1'
     'steps\delta.ps1'
+    'steps\tombi.ps1'
 )
 
 # Each orchestrated run gets its own log file, even when setup.ps1 is re-run
