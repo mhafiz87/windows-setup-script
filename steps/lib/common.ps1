@@ -378,6 +378,7 @@ function Get-SetupCacheFilter {
         'llvm/llvm-project'                   = @('clang+llvm-*-x86_64-pc-windows-msvc.tar.xz', 'clang+llvm-*-aarch64-pc-windows-msvc.tar.xz')
         'niXman/mingw-builds-binaries'        = @('mingw-gcc-*.7z')
         'tree-sitter/tree-sitter'             = @('*-tree-sitter-cli-windows-x64.zip', '*-tree-sitter-cli-windows-arm64.zip')
+        'dandavison/delta'                    = @('delta-*.zip')
     }
     if ($table.Contains($Key)) { return ,$table[$Key] }
     return ,@()

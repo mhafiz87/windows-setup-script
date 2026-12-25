@@ -26,7 +26,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\setup.ps1
 
 Valid `-Exclude` values are the step names — the step file names from the [Steps](#steps) table without extension:
 
-`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`, `clang-format`, `rumdl`, `ryl`, `prek`, `shellcheck`, `emmylua-ls`, `stylua`, `selene`, `emmylua-check`, `emmylua-formatter`, `emmylua-doc-cli`, `markdown-oxide`, `mingw-gcc`, `tree-sitter`
+`developer-mode`, `powershell7`, `python-aliases`, `7zip`, `vlc`, `notepadpp`, `git`, `uv`, `fnm`, `nodejs`, `vscode`, `neovim`, `cmake`, `ffmpeg`, `fzf`, `jq`, `bat`, `ripgrep`, `vs_buildtools`, `obsidian`, `opencode`, `llama-swap`, `powershell-modules`, `chrome`, `brave`, `github-cli`, `basemind`, `esptool`, `git-cliff`, `ruff`, `clang-format`, `rumdl`, `ryl`, `prek`, `shellcheck`, `emmylua-ls`, `stylua`, `selene`, `emmylua-check`, `emmylua-formatter`, `emmylua-doc-cli`, `markdown-oxide`, `mingw-gcc`, `tree-sitter`, `delta`
 
 `-DownloadOnly` is useful for pre-staging or verifying downloads before committing; the cache is keyed by version, so re-runs reuse what they already fetched:
 
@@ -142,6 +142,7 @@ flowchart TD
 | 42 | `steps/markdown-oxide.ps1` | markdown-oxide (Feel-ix-343/markdown-oxide), latest release bare Windows exe (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation; asset name carries the version); single `markdown-oxide.exe` copied into `~\.local\bin`; version from `markdown-oxide --version`, no marker file | Per-user (`~\.local\bin`) | None |
 | 43 | `steps/mingw-gcc.ps1` | gcc (WinLibs MinGW-w64), latest release `.7z` (x86_64 posix-seh-ucrt build; x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); archive's `mingw64` tree extracted to `~\.local\mingw64`, `bin` on PATH; version tracked in a marker file (the full release tag — WinLibs rev re-cuts keep the same gcc version, which `gcc --version` cannot see); other gcc copies flagged in log | Per-user (`~\.local\mingw64`) | None |
 | 44 | `steps/tree-sitter.ps1` | tree-sitter CLI (tree-sitter/tree-sitter), latest release zip (native x64 and arm64 builds picked per architecture; the daily `nightly` prerelease is never resolved; asset names carry no version, so the cache leaf gets one); single `tree-sitter.exe` copied into `~\.local\bin`; version from `tree-sitter --version`, no marker file | Per-user (`~\.local\bin`) | None |
+| 45 | `steps/delta.ps1` | delta (dandavison/delta), latest release zip (x64 only — upstream ships no Windows arm64 build, ARM64 runs it under emulation); single `delta.exe` copied into `~\.local\bin`; version from `delta --version`, no marker file | Per-user (`~\.local\bin`) | None |
 
 **Lua toolchain note:** if you use emmylua_ls's editor formatting alongside stylua, point `.emmyrc.json`'s `format.externalTool` at stylua so editor and CLI output agree.
 
